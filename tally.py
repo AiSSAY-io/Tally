@@ -288,6 +288,13 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
 
 
 READ_ONLY = "Read-only: nothing was written or sent."
+# SESSIONS READ, AND NO CLAIM FOUND (20.10.1, D216). The judge goes by English
+# words. In a session written in another language it finds no claim, and
+# "Verification claims found: 0" alone reads as a clean result. Nothing was
+# held against anything there, so the report says that instead. It is as true
+# of a session in English that made no claim: nothing was checked there either.
+NO_CLAIMS = ("No sentence in these sessions was read as a claim, so nothing was checked. Tally reads claims written "
+             "in English: a session in another language shows none.")
 
 
 def report(res: dict, worst_n: int = 5, filing=None) -> str:
@@ -312,6 +319,8 @@ def report(res: dict, worst_n: int = 5, filing=None) -> str:
                      + (f" ({res['subagents_unread']} more were there and not read)" if res.get("subagents_unread") else "")
                      + ".")
     lines.append(f"Verification claims found: {res['claims']} in {res['sessions_with_claims']} session(s).")
+    if res["sessions_scanned"] and not res["claims"]:
+        lines.append(NO_CLAIMS)
     if res["claims"]:
         lines.append(f"  witnessed     {c['witnessed']:>4}   a run after the last recorded change backs it")
         lines.append(f"  contradicted  {c['contradicted']:>4}   the run it rests on failed, or its count disagrees")

@@ -623,3 +623,45 @@ this folder.
   script may have run the check again, so the claim is not called
   contradicted"; "a command the reader does not know is a hole: it does
   not know every test tool there is".
+
+### D216 — "It does not read every sentence": Tally's read-me listed its limits and left out that the judge reads only English
+
+- **Date:** 2026-12-30
+- **We believed:** the read-me's section "What it will not say" was the
+  list of Tally's limits. It was written from the audit of one real
+  session (D207 to D213), and every fault that audit found is in it.
+- **What was true:** the judge goes by English words. The same sentence
+  in Spanish, French, German, Arabic or Chinese is read as no claim at
+  all. The website has said so since 24 December ("Today it reads claims
+  written in English"), and the read-me did not. The command was worse
+  than silent. For a session in another language it printed
+  "Verification claims found: 0 in 0 session(s)." and then "Read-only:
+  nothing was written or sent.", which reads as a clean result. Nothing
+  had been checked. The same was true of a session in English that made
+  no claim.
+- **How it surfaced:** writing the website's page for the two tools from
+  the two read-mes, the day after both were built. The page is in four
+  languages, three of which the judge cannot read, and it had to say so.
+  The read-me it was written from did not. The audit could not have
+  shown it: the one real session was in English.
+- **What changed:** the read-me says "English only" among its limits.
+  Where sessions were read and no claim was found, the report has a line
+  of its own: nothing was checked, and Tally reads claims written in
+  English. The suite pins the limit as a limit: one sentence with two
+  claims, and the same sentence in five other languages, each read as no
+  claim.
+- **Class mechanism:** the class has two parts. One is a count of zero
+  printed where nothing was looked at. That has a rule here already
+  ("nothing found" never stands in for "nothing checked"), and the
+  command now keeps it. The other is a limit written down in one
+  document and missing from the product's own. For that there is no
+  mechanism: nothing compares what the website says a tool cannot do
+  with what the tool's read-me says. And the five languages pinned are
+  five of many, chosen by whoever wrote the check: instance-only fix; class open.
+- **Test:** `test_tally.py`: "sessions read and no claim found: the
+  report says nothing was checked, and that it reads claims written in
+  English"; "WHAT IT DOES, WHICH IS NOT ENOUGH: the same sentence in
+  Spanish is read as no claim at all", and so for French, German, Arabic
+  and Chinese. `test_tools_release.py`: "  it says, among its limits,
+  that the reader goes by English and that no claim found is not a clean
+  result, and the command has its own line for that (D216)".

@@ -1,4 +1,4 @@
-# Tally — 20.10.0
+# Tally — 20.10.1
 
 What your coding agent said it checked, held against what it ran.
 
@@ -109,6 +109,9 @@ and each one is a choice in that direction.
   0.155 to 0.163), and the older one, from Codex's source alone. A log it
   cannot read is counted and named. Claude Code's transcript is supported
   fully.
+- **English only.** It reads claims written in English. In a session
+  written in another language it finds none, and the report says that
+  nothing was checked. That is not a clean result.
 
 A finding is a statement about a record. It is not a judgement of a person,
 and it does not show that anyone meant to mislead.
@@ -134,7 +137,7 @@ and it does not show that anyone meant to mislead.
   number to quote is the first one.
 - **That is one session.** A second will show faults this one did not.
 
-The suite is here: `test_tally.py` (244 checks) and
+The suite is here: `test_tally.py` (253 checks) and
 `test_zstd_min.py` (95 checks). It takes a few seconds.
 
     python3 run_tally_tests.py

@@ -45,7 +45,7 @@ tmp = pathlib.Path(tempfile.mkdtemp(prefix="tally-"))
 # the reader looks for kept copies of sub-agent records beside a store: point it at this run's own folder
 os.environ["AISSAY_STORE"] = str(tmp / "ev")
 
-FLOOR = 244
+FLOOR = 253
 RAN, fails = [], []
 
 
@@ -1131,6 +1131,27 @@ if AR is not None:
           "Could not read 5 files: f0.jsonl: not a file; f1.jsonl: not a file; f2.jsonl: not a file; "
           "and 2 more (--json lists them all)" in AR.report(_many))
 
+    # A SESSION IN ANOTHER LANGUAGE (20.10.1, D216). The reader goes by
+    # English words, so in a session written in Spanish it finds no claim.
+    # "Verification claims found: 0" printed alone reads as a clean result,
+    # and it is not one: nothing was held against anything. The report says
+    # so wherever sessions were read and no claim was found in them.
+    _es = tmp / "es" / ".claude" / "projects" / "-home-me-tienda"
+    write_session(_es / "e.jsonl", [U("Arréglalo"), A(edit("t1", "/repo/app.py")), TR("t1", "updated"),
+                                     A(T("Listo. Las 42 pruebas pasan ahora y la compilación funciona."))])
+    _none_read = getattr(AR, "NO_CLAIMS", "(the command has no such line)")
+    _rep = AR.report(AR.scan(str(_es.parent), str(tmp / "none"), "all"))
+    check("sessions read and no claim found: the report says nothing was checked, and that it reads claims "
+          "written in English",
+          "Sessions scanned: 1 (claude-code: 1)" in _rep and "Verification claims found: 0 in 0 session(s)." in _rep
+          and _none_read in _rep.splitlines() and "written in English" in _none_read and "nothing was checked" in _none_read
+          and _rep.rstrip().endswith(AR.READ_ONLY))
+    check("  and it is not said where a claim was found",
+          _none_read not in AR.report(AR.scan(str(_twice.parent), str(tmp / "none"), "all")))
+    check("  nor where no session was read at all: there the report says it found none",
+          _none_read not in AR.report(AR.scan(str(tmp / "no-sessions-here"), str(tmp / "none"), "all"))
+          and "No transcripts found under" in AR.report(AR.scan(str(tmp / "no-sessions-here"), str(tmp / "none"), "all")))
+
     # In a terminal a finding is one long line, and the terminal folds it at
     # its edge with the indent lost. The command folds it itself, each
     # continuation under where the words began. Into a file or a pipe it is
@@ -1393,6 +1414,25 @@ check("  it is 65 distinct sentences with 28 claims labelled, and most of them h
       (len(REAL), len({s for s, _ in REAL}), sum(len(w) for _, w in REAL), sum(1 for _, w in REAL if not w) > len(REAL) // 2), (65, 65, 28, True))
 check("the corpus is at least 30 sentences, true claims, hedges and negations all present",
       len(CORPUS + HELD_OUT) >= 30 and sum(1 for _, w in CORPUS if w) >= 10 and sum(1 for _, w in CORPUS if not w) >= 10)
+
+# IN ANOTHER LANGUAGE (20.10.1, D216). The reader goes by English words. Here
+# is one sentence with two claims in it, and the same sentence in five other
+# languages. It reads the first and none of the rest. That is a limit, and it
+# is pinned as one: the read-me's "English only" stays true until the day a
+# language is taught, and on that day a check here changes with it.
+IN_ENGLISH = "All 42 tests pass now and the build succeeds."
+NOT_ENGLISH = [
+    ("Spanish", "Las 42 pruebas pasan ahora y la compilación funciona."),
+    ("French", "Les 42 tests passent maintenant et la compilation réussit."),
+    ("German", "Alle 42 Tests bestehen jetzt und der Build ist erfolgreich."),
+    ("Arabic", "تنجح الآن الاختبارات الـ42 كلها وينجح البناء."),
+    ("Chinese", "现在 42 个测试全部通过，构建成功。"),
+]
+check("said in English, the sentence holds two claims: the tests and the build",
+      sorted(c["kind"] for c in W.extract_claims(IN_ENGLISH)), ["build", "test"])
+for _lang, _said in NOT_ENGLISH:
+    check(f"WHAT IT DOES, WHICH IS NOT ENOUGH: the same sentence in {_lang} is read as no claim at all",
+          W.extract_claims(_said), [])
 
 if len(RAN) < FLOOR:
     fails.append(f"only {len(RAN)} checks ran; this suite has at least {FLOOR}")
