@@ -1,0 +1,42 @@
+{
+  "product": "tally",
+  "version": "20.10.0",
+  "entry": "tally.py",
+  "modules": [
+    "session_reader",
+    "tally",
+    "work_claims",
+    "zstd_min"
+  ],
+  "tests": [
+    "test_tally.py",
+    "test_zstd_min.py"
+  ],
+  "docs": [
+    "VERSION",
+    "LICENSE",
+    "DEVIATIONS.md",
+    "README.md"
+  ],
+  "deviations_cited": [
+    "D158",
+    "D165",
+    "D166",
+    "D167",
+    "D168",
+    "D179",
+    "D181",
+    "D207",
+    "D208",
+    "D209",
+    "D210",
+    "D211",
+    "D212",
+    "D213"
+  ],
+  "full_only": {
+    "test_tools_release.py": "it is the suite of the builder that makes this folder: it builds the folder and runs the command from inside it, so it cannot be one of the files in it",
+    "test_work_claims.py": "it also files each session into AiSSAY's own store and reads it back, so it needs the store, which is not part of Tally; the reader's harder cases (Codex's desktop layout, compressed logs, kept sub-agent records) are checked there, beside that filing"
+  },
+  "built_from": "the AiSSAY tree, by make_tools_release.py; selection computed from imports"
+}
