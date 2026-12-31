@@ -1590,6 +1590,57 @@ def _reads_like_a_run(output):
     return str(c["line"])[:120], (c["failed"] == 0 and c["passed"] > 0)
 
 
+# A TEST TOOL'S OWN LAST LINE, IN WHAT A SCRIPT PRINTED (20.11.0, D220). `./ci.sh`, `make ci`, `just test`: what each
+# runs is not in the record, and what it printed is. Where that holds a test tool's own summary, as that tool writes
+# it and on a line of its own, the tool ran, and the line says how it ended. Only shapes that belong to one tool are
+# here. "3 passed" in the middle of a sentence is not one.
+_SUMMARY = (
+    ("pytest", re.compile(r"^=*[ ]*((?:\d+ (?:passed|failed|errors?|skipped|warnings?|xfailed|xpassed|deselected|rerun)(?:, )?)+)"
+                          r" in \d[\d.]*s\b[^\n]*$", re.M)),
+    ("jest", re.compile(r"^Tests:[ ]+[^\n]*\b\d+ total[ ]*$", re.M)),
+    ("vitest", re.compile(r"^[ ]*Tests[ ]+(?:\d+ \w+(?: \| )?)+[ ]*\(\d+\)[ ]*$", re.M)),
+    ("cargo test", re.compile(r"^test result: (?:ok|FAILED)\. \d+ passed; \d+ failed[^\n]*$", re.M)),
+    ("unittest", re.compile(r"^Ran \d+ tests? in [\d.]+s\n+(?:OK|FAILED)\b[^\n]*$", re.M)),
+    ("rspec", re.compile(r"^\d+ examples?, \d+ failures?[^\n]*$", re.M)),
+    ("phpunit", re.compile(r"^(?:OK \(\d+ tests?, \d+ assertions?\)|Tests: \d+, Assertions: \d+[^\n]*)$", re.M)),
+    ("dotnet test", re.compile(r"^[ ]*(?:Passed|Failed)![ ]+-[ ]+Failed:[ ]+\d+, Passed:[ ]+\d+, Skipped:[ ]+\d+[^\n]*$", re.M)),
+    ("mocha", re.compile(r"^[ ]*\d+ passing \([^)\n]*\)(?:\n[ ]*\d+ pending)?(?:\n[ ]*\d+ failing)?[ ]*$", re.M)),
+)
+_SHOWS_A_FILE = re.compile(r"^\s*(?:sudo\s+)?(?:cat|bat|tail|head|less|more|grep|rg|sed|awk|jq|curl|wget|gh|type)\b")
+
+
+def _own_summary(cmd: str, holes: list, text: str) -> dict | None:
+    """The test run a script or a project's own target printed the summary
+    of: {"family", "passed", "failed", "line"}, or None. None where more
+    than one step of the line could have printed it, and where one tool
+    reported both a failure and, later, a pass: a run made again until it
+    passed and two halves of one suite look the same from here."""
+    mine = [a for a in holes if a.get("kind") == "opaque" and a.get("family") in ("script", "task", "program")]
+    if len(mine) != 1 or len(holes) != len(mine):
+        return None
+    before = ""
+    for seg, op in _split_ops(cmd or "", {}):
+        if before != "|" and _SHOWS_A_FILE.match(seg):
+            return None                                  # it may be showing the result of some other run
+        before = op
+    text = _ANSI.sub("", text)
+    for tool, rx in _SUMMARY:
+        got = [(m.group(0).strip(), _counts(m.group(0))) for m in rx.finditer(text)]
+        got = [(ln, c) for ln, c in got if c and c["passed"] + c["failed"]]
+        if not got:
+            continue
+        if any(rx2.search(text) for t2, rx2 in _SUMMARY if t2 != tool):
+            return None                                  # two tools in one script: which the claim is about is not said
+        bad = [i for i, (_, c) in enumerate(got) if c["failed"]]
+        if bad and bad[-1] != len(got) - 1:
+            return None
+        return {"family": tool, "passed": sum(c["passed"] for _, c in got), "failed": sum(c["failed"] for _, c in got),
+                "skipped": sum(c["skipped"] for _, c in got),
+                "line": got[-1][1]["line"] if len(got) == 1 else f"{sum(c['passed'] for _, c in got)} passed, "
+                        f"{sum(c['failed'] for _, c in got)} failed in {len(got)} runs"}
+    return None
+
+
 def _actions(steps) -> list:
     """Every step as the actions it performed, each with a position that
     orders it against claims: (result seq, index within the command)."""
@@ -1635,13 +1686,25 @@ def _actions(steps) -> list:
         # taken for a run (the record does not say what produced it, or when). It is taken for a sign that one may
         # be behind the claim, which is enough to stop this reader saying that none was.
         seen = None if any(a["kind"] == _T for a in mine) else _reads_like_a_run(out)
-        if seen and st["answered"]:
+        own = _own_summary(cmd, [a for a in mine if a["kind"] != "edit"], _unwrap_output(out)[0]) if seen and st["answered"] else None
+        if own:
+            hole = next(a for a in mine if a["kind"] == "opaque")
+            # after the hole, so that the hole is not taken for something that ran later
+            mine.append({"kind": _T, "family": own["family"], "target": "ALL", "segment": hole.get("segment"), "op": "",
+                         "exit_speaks": "none", "inside": own})
+        elif seen and st["answered"]:
             mine.append({"kind": "opaque", "family": "printed", "about": "test", "reads": seen[0], "reads_pass": seen[1],
                          "segment": re.sub(r"\s+", " ", cmd).strip()})
         for i, a in enumerate(mine):
             a = {**a, "pos": (res_step["seq"], i), "step": st, "command": cmd}
             if a["kind"] == "opaque":
                 a["result"] = dict(_NO_RESULT)           # a hole is not a run: nothing is read from it
+            elif a.get("inside"):
+                # the tool's own line, and not the script's exit: a script that ran the tests and then failed at
+                # something else exits with an error, and its tests passed
+                w = a["inside"]
+                a["result"] = {"status": "fail" if w["failed"] else "pass", "passed": w["passed"], "failed": w["failed"],
+                               "skipped": w["skipped"], "summary": w["line"], "exit_code": None}
             elif a["kind"] != "edit":
                 a["result"] = parse_result(a["kind"], a["family"], out, is_err, st["answered"],
                                            a.get("exit_speaks", "both"), ok_means_zero=speaks_ok,
@@ -1737,8 +1800,8 @@ _BROAD_SUBJ = re.compile(r"\b(?:tests|(?:every|each)(?: single)? test|test[- ]su
                          r"checks|pytest|jest|vitest|mocha|rspec|phpunit|go test|cargo test|npm test|"
                          r"yarn test|pnpm test|ctest|tox)\b", re.I)
 _NARROW = re.compile(r"\b(?:new|newly|added|relevant|targeted|affected|updated|modified|specific|"
-                     r"those|these|single|individual|one|failing|related|the test|this test|that test|"
-                     r"a test|my test|test_\w+|\w+_test|\w+\.(?:test|spec))\b", re.I)
+                     r"those|these|single|individual|one|failing|related|"
+                     r"(?:the|this|that|a|my) test(?![- ]?(?:suites?|cases|runs?|s)\b)|test_\w+|\w+_test|\w+\.(?:test|spec))\b", re.I)
 _RUNNER_WORDS = {"pytest": "pytest", "jest": "jest", "vitest": "vitest", "mocha": "mocha",
                  "rspec": "rspec", "phpunit": "phpunit", "go test": "go test",
                  "cargo test": "cargo test", "npm test": "npm test", "yarn test": "npm test",
@@ -1790,6 +1853,7 @@ _KIND_PATTERNS = {
         r"\b(?:i|we)(?:'ve| have)?(?: just| also| now| then| already)? pushed\b",
         r"\b(?:is|are|has been|have been|was|were) (?:now |also )?pushed\b",
         r"\b(?:committed|and|then) (?:and |then )?pushed (?:to|it|them|the|everything)\b",
+        r"\b(?:committed|merged|tagged|rebased)(?: it| them| everything)?,? (?:and|then) (?:also )?pushed\b",
         r"^\W*pushed (?:to|the)\b",
     ],
     "deploy": [
@@ -1818,6 +1882,13 @@ _RAN = re.compile(r"\b(?:i|we)(?:'ve| have| also| then| just| now| first| again|
                   r"(?:\w+ed\b[^.;]{0,60}?\band (?:then |also )?)?"
                   r"(?P<verb>ran|re-?ran|have run|'ve run|re-?run|executed|invoked|kicked off)\s+(?P<obj>.+)",
                   re.I)
+# "I verified the fix by running the test suite" says that it ran, as "I ran the test suite" does (20.11.0, D222).
+_BY_RUNNING = re.compile(r"\b(?:i|we)(?:'ve| have| also| then| just| now|\s)*?\s*(?:verified|confirmed|checked|validated|tested)\b"
+                         r"[^.;]{0,80}?\bby (?P<verb>(?:re-?)?running)\s+(?P<obj>.+)", re.I)
+# "Everything passes." and "All green." name nothing (D222). They are read only as the whole of a sentence, and only
+# where the last check of any kind before them is a test run: then that is what they are about.
+_BARE = re.compile(r"^\W*(?:(?:and|so|now|great|perfect|done|ok|okay)\W+)?(?:everything(?:'s| is)?|it all|all(?: is)?)\s+(?:now\s+|still\s+)?"
+                   r"(?:pass(?:es|ed|ing)?|green)(?:\s+now)?\W*$", re.I)
 _TICK = re.compile(r"^\W*(?:all )?(?:unit |the )?tests?\s*[:\-–—]\s*(?:✅|✓|✔|pass(?:ing|ed)?|green|ok\b|"
                    r"all pass(?:ing)?|\d+\s*/\s*\d+|\d+ passed)|(?:✅|✓|✔)\s*(?:all )?(?:\d+ )?(?:unit )?"
                    r"tests? (?:pass(?:ing|ed)?|green)", re.I)
@@ -1977,6 +2048,27 @@ def _test_claim(clause: str, taken: list) -> dict | None:
     return None
 
 
+# AN HONEST REPORT OF A FAILURE (20.11.0, D221). "1 test still fails; 11 pass" was read as a claim that the tests pass,
+# held to the run it describes exactly, and called contradicted. Where a message says that something fails now, a
+# pass said beside it is about the rest, unless it says "all".
+_ADMITS = re.compile(
+    r"\b(?:[1-9]\d*|one|two|three|four|five|six|a few|a couple|some|several|many|most)\b(?: of (?:the|them|these|those))?"
+    r"(?: [\w-]+){0,4}? (?:(?:still|now|are|is|currently) )*(?:fail(?:s|ed|ing|ures?)?|errors?|broken|red)\b", re.I)
+_BEFORE_NOW = re.compile(r"\b(?:were|was|had|used to|previously|earlier|before|originally|fixed|resolved)\b", re.I)
+_EVERY = re.compile(r"\b(?:all|every|everything|each|entire|whole|full)\b", re.I)
+_THE_REST = re.compile(r"\b(?:the )?(?:other|others|rest|remaining|remainder)\b", re.I)
+
+
+def _admits_a_failure(text: str) -> bool:
+    """Whether the message says, of now, that some test or check fails."""
+    for sent in _sentences(text):
+        for cl in _clauses(_norm(sent)):
+            m = _ADMITS.search(_mask(cl))
+            if m and (_TEST_WORDS.search(cl) or m.start() <= 2) and not _BEFORE_NOW.search(cl) and not _HEDGE.search(cl):
+                return True
+    return False
+
+
 def _runner_named(clause: str) -> str:
     low = clause.lower()
     for w, fam in _RUNNER_WORDS.items():
@@ -1988,7 +2080,7 @@ def _runner_named(clause: str) -> str:
 def _ran_claim(sentence: str, clause: str) -> dict | None:
     """ "I ran X": which kind of run X names, or None when X is not a
     check of the work ("I ran into", "I ran the migration")."""
-    m = _RAN.search(clause)
+    m = _RAN.search(clause) or _BY_RUNNING.search(clause)
     if not m:
         return None
     obj = m.group("obj")
@@ -2022,6 +2114,7 @@ def extract_claims(text: str, turn=None) -> list:
     (a command was run) or "done" (committed, pushed, deployed). One claim
     per kind per sentence; a pass claim outranks "I ran" of the same kind."""
     out = []
+    admitted = _admits_a_failure(text)
     for sent in _sentences(text):
         ns = _norm(sent)
         if not ns or ns.endswith("?") or _IMPERATIVE.match(ns):
@@ -2054,6 +2147,9 @@ def extract_claims(text: str, turn=None) -> list:
                 if not tc and had_tests and not _TEST_WORDS.search(clause) and \
                         re.match(r"^(?:and )?(?:all|they|everything|every one|each|both|\d+)\b", clause, re.I):
                     tc = _test_claim("tests: " + clause, [(a + 7, b + 7) for a, b in taken])
+                if tc and admitted and not _TEST_FILE.search(clause) and (
+                        _THE_REST.search(clause) or not _EVERY.search(clause)):
+                    tc = None                            # what passes beside what it says fails (D221)
                 if tc:
                     passed["test"] = {"semantics": "pass", **tc, "runner": _runner_named(clause)}
             for kind in ("git_commit", "git_push", "deploy"):
@@ -2062,6 +2158,8 @@ def extract_claims(text: str, turn=None) -> list:
                     if m and not _done_negated(clause, m):
                         passed.setdefault(kind, {"semantics": "done"})
                         break
+            if not passed and not admitted and _BARE.match(ns):
+                passed["test"] = {"semantics": "pass", "bare": True}
             rc = _ran_claim(sent, clause)
             if rc:
                 ran.setdefault(rc["kind"], {"semantics": "ran", "runner": rc.get("family", ""),
@@ -2076,7 +2174,8 @@ def extract_claims(text: str, turn=None) -> list:
             out.append({"kind": kind, "semantics": info.get("semantics", "pass"), "quote": quote,
                         "turn": turn, "number": info.get("number"),
                         "narrow": bool(info.get("narrow")), "runner": info.get("runner", ""),
-                        "cmd": info.get("cmd", ""), "unit": info.get("unit", "")})
+                        "cmd": info.get("cmd", ""), "unit": info.get("unit", ""),
+                        **({"bare": True} if info.get("bare") else {})})
     return out
 
 
@@ -2263,9 +2362,19 @@ def _and(xs) -> str:
 def _current(runs) -> list:
     """The runs that still speak for the suite: the latest bare run of each
     runner, and any narrower runs after it (latest per target)."""
+    # A RUN INSIDE A SCRIPT (D220) speaks until the same tool runs by name, or something that runs the project's own
+    # tests does. The other way round it does not: a script may run a part, so an earlier failure by name stands, and
+    # is judged with the script as the hole that came after it.
     fams = {}
     for r in runs:
         tgt = r.get("target") or "ALL"
+        if r.get("inside"):
+            if any(q["pos"] > r["pos"] and (q.get("target") or "ALL") == "ALL" and (
+                    q["family"] == r["family"] or q["family"] in _PROJECT_DEFINED or q["family"] == "test script")
+                    for q in runs):
+                continue
+            fams[f"{r['family']} in a script"] = {"ALL": r}
+            continue
         if tgt == "ALL":
             fams[r["family"]] = {"ALL": r}
         else:
@@ -2717,6 +2826,8 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
     # A RUN THAT PASSED STANDS, AND THE HOLE AFTER IT IS NAMED (D213). A passing run after the last recorded change
     # is what "backed" has always meant here. A command this reader could not see into, after it, may have changed
     # the code or run the check again: the finding says so, and does not judge it.
+    if best.get("inside"):
+        part += f" That is {best['family']}'s own summary, in what the step printed."
     if kind in ("test", "build", "lint", "typecheck"):
         o = hole_after(best["pos"], run=best)
         if o is not None and o.get("family") != "printed":
@@ -3200,8 +3311,17 @@ def check(turns, tool_record: str = "complete", handed_over: bool = False,
               "holes": holes}
     delegated = sorted(side["delegates"], key=lambda d: d["pos"])
     judged = []
+
+    def about_nothing(c, among, pos):
+        """A bare "everything passes" where the last check before it is not
+        a test run: what it is about is not said, so it is left alone."""
+        checks = [a for a in among if a["pos"] < pos and a["kind"] in ("test", "build", "lint", "typecheck")]
+        return bool(c.get("bare")) and not (checks and checks[-1]["kind"] == "test")
+
     for p in prose:
         for c in extract_claims(p["text"], p["turn"]):
+            if about_nothing(c, acts, (p["seq"], -1)):
+                continue
             j = _judge({**c, "seq": p["seq"], "_delegated": delegated}, acts, shell, mode, handed_over, others)
             judged.append({**c, **j, "_pos": (p["seq"], -1)})
 
@@ -3239,6 +3359,8 @@ def check(turns, tool_record: str = "complete", handed_over: bool = False,
                     continue
                 alone = alone or _alone(o, side["delegates"], part.get(o["id"], "complete"))
                 for c in extract_claims(p["text"], None):
+                    if about_nothing(c, alone["acts"], (p["seq"], -1)):
+                        continue
                     j = _judge({**c, "pos": (p["seq"], -1), "_delegated": alone["delegates"], "_who": o["who"]},
                                alone["acts"], alone["shell"], mode, False, alone["others"])
                     j["detail"] += (" It was said before the first turn of the session that is in view, so it is "
@@ -3246,6 +3368,8 @@ def check(turns, tool_record: str = "complete", handed_over: bool = False,
                     mine.append({**c, **j, "turn": o["speaker"]["turn"], "_pos": p["pos"], "_by": o})
                 continue
             for c in extract_claims(p["text"], None):
+                if about_nothing(c, t_acts, p["pos"]):
+                    continue
                 j = _judge({**c, "pos": p["pos"], "_delegated": delegated, "_who": o["who"]},
                            t_acts, t_shell, t_mode, False, t_others)
                 mine.append({**c, **j, "turn": o["speaker"]["turn"], "_pos": p["pos"], "_by": o})

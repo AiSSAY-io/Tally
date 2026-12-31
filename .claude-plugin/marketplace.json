@@ -1,0 +1,15 @@
+{
+  "name": "aissay-tally",
+  "description": "Tally, by AiSSAY",
+  "owner": {
+    "name": "AiSSAY",
+    "email": "hello@aissay.io"
+  },
+  "plugins": [
+    {
+      "name": "tally",
+      "source": "./",
+      "description": "What your coding agent said it checked, held against what it ran. For Claude Code and Codex."
+    }
+  ]
+}
