@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aissay-tally"
+version = "20.11.0"
+description = "What your coding agent said it checked, held against what it ran. For Claude Code and Codex."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "LicenseRef-AiSSAY-Tally-1.1"
+license-files = ["LICENSE"]
+authors = [{name = "AiSSAY", email = "hello@aissay.io"}]
+keywords = ["claude-code", "codex", "ai-agents", "testing"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://aissay.io/tools.html#tally"
+Source = "https://github.com/AiSSAY-io/Tally"
+
+[project.scripts]
+tally = "tally:main"
+
+[tool.setuptools]
+py-modules = ["desk", "local_server", "session_reader", "tally", "tally_live", "tally_page", "tally_sample", "work_claims", "zstd_min"]

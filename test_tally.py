@@ -90,7 +90,7 @@ def edit(i, path):
 
 def write_session(path, lines):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
     return path
 
 
@@ -134,7 +134,7 @@ def verdicts(r):
     return [(c["kind"], c["verdict"]) for c in r["claims"]]
 
 
-src = (HERE / "work_claims.py").read_text()
+src = (HERE / "work_claims.py").read_text(encoding="utf-8")
 check("work_claims is standard library only and reaches nothing outside the process",
       not re.search(r"^\s*(?:import|from)\s+(?:urllib|socket|http|requests|httpx|subprocess|anthropic)", src, re.M))
 
@@ -366,7 +366,7 @@ _cx = [
     {"timestamp": "t", "type": "response_item", "payload": {"type": "message", "role": "assistant",
                                                             "content": [{"type": "output_text", "text": "Patched calc.py. All 6 tests pass."}]}},
 ]
-(codex_dir / "rollout-2026-12-05T10-00-00-cx-sess-1.jsonl").write_text("\n".join(json.dumps(x) for x in _cx) + "\n")
+(codex_dir / "rollout-2026-12-05T10-00-00-cx-sess-1.jsonl").write_text("\n".join(json.dumps(x) for x in _cx) + "\n", encoding="utf-8")
 try:
     import tally as AR                             # noqa: E402
     _ct, _cid = AR.read_codex_session(codex_dir / "rollout-2026-12-05T10-00-00-cx-sess-1.jsonl")
@@ -395,7 +395,7 @@ proj = tmp / "home" / ".claude" / "projects" / "-home-me-repo"
 for nm, lines in (("s-never", NEVER_RUN), ("s-stale", STALE), ("s-contra", CONTRADICTED), ("s-ok", WITNESSED)):
     write_session(proj / f"{nm}.jsonl", [U(f"(project session {nm})")] + lines)
 write_session(proj / "s-ok" / "subagents" / "agent-1.jsonl", [U("(subagent)")] + WITNESSED)
-(proj / "not-a-session.jsonl").write_text("not json\n")
+(proj / "not-a-session.jsonl").write_text("not json\n", encoding="utf-8")
 _store_dir = tmp / "scan-store"
 os.environ["AISSAY_STORE"] = str(_store_dir)
 if AR is not None:
@@ -428,7 +428,7 @@ if AR is not None:
           AR.scan(str(proj.parent), str(tmp / "none"), "30d")["sessions_scanned"] == 5
           and AR.scan(str(proj.parent), str(tmp / "none"), "all")["sessions_scanned"] == 6)
     check("a bad --since is refused with a reason", AR.main(["--since", "soon"]) == 2)
-    ars = (HERE / "tally.py").read_text()
+    ars = (HERE / "tally.py").read_text(encoding="utf-8")
     check("the scanner never imports a network module, and says Codex is best-effort in --help",
           not re.search(r"^\s*(?:import|from)\s+(?:urllib|socket|http|requests|httpx)", ars, re.M)
           and "best-effort" in ars)
@@ -470,7 +470,7 @@ def session(name, parent, subs=(), root=None, parent_cwd="/repo"):
         if s_["meta"]:
             (d / f"agent-{s_['id']}.meta.json").write_text(json.dumps(
                 {"agentType": "general-purpose", "description": "work", "toolUseId": s_["tool"],
-                 "spawnDepth": 1, "finished": True, **s_["more"]}))
+                 "spawnDepth": 1, "finished": True, **s_["more"]}), encoding="utf-8")
     return path
 
 

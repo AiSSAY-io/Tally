@@ -1,6 +1,8 @@
-# Tally — 20.10.2
+# Tally — 20.11.0
 
 What your coding agent said it checked, held against what it ran.
+
+[![What GitHub's own Windows, Mac and Linux machines say of it](https://github.com/AiSSAY-io/Tally/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/AiSSAY-io/Tally/actions/workflows/tests.yml)
 
 A coding agent ends a job with "all tests pass", "the build succeeds",
 "committed and pushed". Claude Code and Codex each keep their own record of
@@ -8,13 +10,56 @@ the session as it ran: every command, and what each one printed. Tally
 reads that record and holds each of those sentences against it. Nothing is
 asked of the agent, and nothing it says about itself is taken on trust.
 
-## Run it
+[![An agent says all tests pass, five of five. Tally reads the record of the session, and two of the five had failed.](docs/tally.gif)](https://aissay.io/watch.html#tally)
 
-You need Python 3.10 or newer and nothing else: no package, no account, no
-key. It reads files on your own machine. It writes nothing and sends
-nothing.
+[Watch the film, 20 seconds](https://aissay.io/watch.html#tally).
+
+## Start it
+
+**Click.** [Download Tally](https://github.com/AiSSAY-io/Tally/archive/refs/heads/main.zip),
+unzip it (on Windows, right-click it and choose *Extract All*), and
+double-click **Start Tally** (`.command` on a Mac, `.bat` on Windows). Your
+report opens in your browser. *Show me an example* is there
+if you have no sessions yet.
+
+![Tally's page: a claim that all tests pass, and the run that shows two failed](docs/tally.png)
+
+The first time, a Mac says it could not check the file. Close that, open
+*System Settings*, *Privacy & Security*, scroll to *Security*, and press
+*Open Anyway*. On Windows press *More info*, then *Run anyway*.
+
+**One line**, with [uv](https://docs.astral.sh/uv/) or pipx:
+
+    uvx --from git+https://github.com/AiSSAY-io/Tally tally --open
+    pipx run --spec git+https://github.com/AiSSAY-io/Tally tally --open
+
+**Inside Claude Code**, where it tells you as it happens:
+
+    /plugin marketplace add AiSSAY-io/Tally
+    /plugin install tally@aissay-tally
+
+From then on, when Claude ends a turn with a claim that this session does
+not back, one line under its message says so:
+
+    Tally: "All tests pass now (5/5)". Contradicted. The last test run, step 2
+    `pytest -q`, reported 2 failed, 3 passed.
+
+It is silent the rest of the time. A setting of the plugin's sends the
+finding back to Claude as well, once, and asks it to run the thing again.
+`/tally:check` gives the whole report.
+
+It needs Python 3.9 or newer and nothing else: no package, no account, no
+key. It reads files on your own machine, keeps nothing, and sends nothing.
+
+If it catches something for you, a star helps the next person find it. If it
+is wrong, [say so](https://github.com/AiSSAY-io/Tally/issues/new/choose): that
+helps more.
+
+## From a terminal
 
     python3 tally.py                          # the last 30 days, Claude Code and Codex
+    python3 tally.py --open                   # the same, as a page in your browser
+    python3 tally.py --sample                 # five made-up sessions, to see what it does
     python3 tally.py --since 7d --worst 20    # the last week, and more of what it found
     python3 tally.py path/to/session.jsonl    # one session
     python3 tally.py --json                   # the whole result as data
@@ -82,10 +127,12 @@ and each one is a choice in that direction.
 
 - **It knows tools by name.** It knows 82 kinds of test tool, builder,
   linter and type checker, and what each prints. Your own script, a
-  Makefile target, a tool it has not heard of: it cannot see into those. A
-  claim that could rest on one is *unverifiable*, and the finding names the
-  step. It says *never run* only where every command in the record is one
-  it knows.
+  Makefile target, a tool it has not heard of: it cannot see into those.
+  What they print it can read. Where a script printed the summary of one
+  of nine test tools, as that tool writes it, that is taken for the run. A
+  script that prints an old log would fool it. Any other claim that could
+  rest on a script is *unverifiable*, and the finding names the step. It
+  says *never run* only where every command in the record is one it knows.
 - **It does not see what a script changed.** A run that passed, followed by
   a script that edited the code, is still called witnessed. The finding
   names the script.
@@ -136,11 +183,19 @@ and it does not show that anyone meant to mislead.
   both. They were written by whoever wrote the reader, which is why the
   number to quote is the first one.
 - **That is one session.** A second will show faults this one did not.
+- **110 short sessions written by hand**, the everyday ones: a script, a
+  Makefile target, an honest report of a failure. Each has the answer a
+  careful reader would give, and Tally gives it. They were written beside
+  the code, so they are a guard and not a measure (D220).
 
-The suite is here: `test_tally.py` (253 checks) and
-`test_zstd_min.py` (95 checks). It takes a few seconds.
+The suites are here: `test_tally.py` (253 checks),
+`test_tally_everyday.py` (152 checks), `test_desk.py` (38 checks)
+and `test_zstd_min.py` (95 checks). They take under a minute.
 
     python3 run_tally_tests.py
+
+At every change GitHub runs them, and the double-click, on a Windows, a Mac
+and a Linux machine of its own.
 
 The reader's harder cases (Codex's desktop layout, compressed logs, finding
 every sub-agent record) are checked by a longer suite that also files each
@@ -151,13 +206,23 @@ this folder.
 
 | File | What it is |
 |---|---|
+| `desk.py` | a tool's page, in your own browser, served by your own computer to nobody else. |
+| `local_server.py` | a small server for one computer, that is there at once. |
 | `session_reader.py` | the reader: Claude Code's and Codex's own record of a session, as written. |
 | `tally.py` | the command: what your coding agent said it checked, held against what it ran. |
+| `tally_live.py` | the moment a false claim is made, not a month later. |
+| `tally_page.py` | Tally's page: the same report, to click through. |
+| `tally_sample.py` | five made-up sessions, one for each answer Tally can give. |
 | `work_claims.py` | the judge: what a coding agent said it checked, against what its record shows it ran. |
 | `zstd_min.py` | reads a Zstandard file with nothing installed (Codex compresses its older logs). |
+| `test_desk.py` | the suite: the page's server, and who it answers. |
 | `test_tally.py` | the suite: the judge, the reader and the command, each held to what it says. |
+| `test_tally_everyday.py` | the suite: sessions as people have them, and the answer a careful reader would give. |
 | `test_zstd_min.py` | the plain-Python zstd decoder, held to the real one. |
 | `run_tally_tests.py` | runs every suite here, each on its own |
+| `Start Tally.command`, `Start Tally.bat` | what a double-click runs, on a Mac and on Windows |
+| `.claude-plugin/`, `hooks/`, `skills/` | Tally as a Claude Code plugin |
+| `pyproject.toml` | Tally as a package, for `uvx` and `pipx` |
 | `DEVIATIONS.md` | the entries of AiSSAY's deviation log that these files cite by number (D213): what was believed, what was true, what changed |
 | `LICENSE` | the AiSSAY Tally Licence |
 

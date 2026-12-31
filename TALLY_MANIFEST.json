@@ -1,15 +1,22 @@
 {
   "product": "tally",
-  "version": "20.10.2",
+  "version": "20.11.0",
   "entry": "tally.py",
   "modules": [
+    "desk",
+    "local_server",
     "session_reader",
     "tally",
+    "tally_live",
+    "tally_page",
+    "tally_sample",
     "work_claims",
     "zstd_min"
   ],
   "tests": [
+    "test_desk.py",
     "test_tally.py",
+    "test_tally_everyday.py",
     "test_zstd_min.py"
   ],
   "docs": [
@@ -17,6 +24,21 @@
     "LICENSE",
     "DEVIATIONS.md",
     "README.md"
+  ],
+  "extras": [
+    ".claude-plugin/icon.png",
+    ".claude-plugin/marketplace.json",
+    ".claude-plugin/plugin.json",
+    ".gitattributes",
+    ".github/ISSUE_TEMPLATE/it-was-wrong.yml",
+    ".github/workflows/tests.yml",
+    "Start Tally.bat",
+    "Start Tally.command",
+    "docs/tally.gif",
+    "docs/tally.png",
+    "hooks/hooks.json",
+    "pyproject.toml",
+    "skills/check/SKILL.md"
   ],
   "deviations_cited": [
     "D158",
@@ -33,10 +55,16 @@
     "D211",
     "D212",
     "D213",
-    "D216"
+    "D216",
+    "D220",
+    "D221",
+    "D222",
+    "D227",
+    "D228"
   ],
   "full_only": {
     "test_tools_release.py": "it is the suite of the builder that makes this folder: it builds the folder and runs the command from inside it, so it cannot be one of the files in it",
+    "test_welfare_desk.py": "it checks the welfare layer's own page, which is served by the same small local server as Tally's; that page and the layer under it are not part of Tally",
     "test_work_claims.py": "it also files each session into AiSSAY's own store and reads it back, so it needs the store, which is not part of Tally; the reader's harder cases (Codex's desktop layout, compressed logs, kept sub-agent records) are checked there, beside that filing"
   },
   "built_from": "the AiSSAY tree, by make_tools_release.py; selection computed from imports"

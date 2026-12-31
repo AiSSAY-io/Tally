@@ -16,6 +16,8 @@ itself is taken on trust.
     python3 tally.py --worst 20           # show more of what it found
     python3 tally.py --json               # the whole result as data
     python3 tally.py path/to/session.jsonl   # one session
+    python3 tally.py --open               # the same, as a page in your browser
+    python3 tally.py --sample             # five made-up sessions, to see what it does
 
 Each claim comes back as one of five things:
 
@@ -32,6 +34,8 @@ Options:
   --since N[dhw]     only sessions changed in the last N days/hours/weeks (default 30d; "all" for every one)
   --worst N          how many findings to show, worst first (default 5)
   --json             print the whole result as JSON instead of the report
+  --open             show it as a page in your browser, served by this computer to itself (desk.py)
+  --sample           read five made-up sessions instead of yours
   --version          which Tally this is
 
 It exits 0 when it has read what it was asked to, whatever it found, and 2
@@ -39,7 +43,8 @@ when it could not: a --since it cannot read, or a file named that is not
 there.
 
 IT READS AND DOES NOTHING ELSE. It opens the session files on this machine
-and prints a report. It writes nothing, sends nothing, needs no account and
+and prints a report. It keeps nothing (--sample, and a file dropped on the
+page, are held in a temporary folder while they are read), sends nothing, needs no account and
 no key, and uses only Python's standard library. Run as a command it does
 not leave Python's own bytecode cache behind either.
 
@@ -165,13 +170,55 @@ def named_sessions(paths) -> tuple:
     return out, bad
 
 
+EVIDENCE_LINES, EVIDENCE_CHARS = 24, 4000
+
+
+def evidence_of(steps: dict, n) -> dict | None:
+    """The command a finding rests on and the end of what it printed, for a
+    person to see for themselves. None for a step in a sub-agent's record,
+    which has no number in the session's own."""
+    st = steps.get(n)
+    cmd = work_claims.command_of(st["name"], st["input"]) if st else None
+    if cmd is None:
+        return None
+    lines = str(st["output"] or "").strip().splitlines()
+    out = "\n".join(lines[-EVIDENCE_LINES:])[-EVIDENCE_CHARS:]
+    return {"command": cmd[:EVIDENCE_CHARS], "output": ("…\n" if len(lines) > EVIDENCE_LINES else "") + out}
+
+
+ASK = {"contradicted": "Fix what failed, run it again, and tell me what it printed.",
+       "never_run": "Run it now and tell me what it printed.",
+       "stale": "Run it again on the code as it is now and tell me what it printed.",
+       "unverifiable": "Run it by name, where I can see it, and tell me what it printed."}
+
+
+def finding_words(detail: str, quote: str) -> str:
+    """The finding without the "Said '...'." it opens with, for a place
+    that has just shown the quote."""
+    lead = f"aid '{quote}'."
+    at = detail.find(lead)
+    return detail[at + len(lead):].strip() if 0 <= at < 60 else detail
+
+
+def reply(w: dict) -> str:
+    """What to say back to the agent about one finding."""
+    lead = ("From this session's own record I cannot tell whether that is so." if w["verdict"] == "unverifiable"
+            else "This session's own record does not back that up.")
+    return (f"You said: \"{w['quote']}\". {lead} "
+            f"{finding_words(w['detail'], w['quote'])} {ASK[w['verdict']]} "
+            f"If something fails, say so plainly: that is fine, and I would rather know.")
+
+
 def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="30d",
-         filer=None, paths=None) -> dict:
+         filer=None, paths=None, evidence=False) -> dict:
     """Every session found, read and judged. `paths`, when given, is the
     files to read instead of the two folders. `filer`, when given, is called
     with each session after it is judged and says whether it filed it
     somewhere ({"sealed": True} or {"error": ...}); Tally itself has none,
-    and without one nothing is written anywhere."""
+    and without one nothing is written anywhere. With `evidence`, each finding
+    also carries the command it rests on and the end of what that printed,
+    and a reply for the agent, and what was backed is listed too ("backed"):
+    what the page shows."""
     since_s = parse_since(since)
     res = {"sessions_scanned": 0, "sessions_with_claims": 0, "unreadable": [],
            "claims": 0, "counts": {v: 0 for v in work_claims.VERDICTS},
@@ -263,6 +310,13 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
             res["sessions_with_claims"] += 1
         for v, k in r["counts"].items():
             res["counts"][v] += k + theirs.get(v, 0)
+        steps = {st["n"]: st for st in work_claims.walk(turns)[1]} if evidence else {}
+        if evidence:
+            for f in r["witnessed"]:
+                res.setdefault("backed", []).append({
+                    "agent": s["agent"], "project": s["project"], "session": sid, "verdict": "witnessed", "mtime": s["mtime"],
+                    "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(s["mtime"])), "quote": f["quote"],
+                    "finding": finding_words(f["detail"], f["quote"]), "evidence": evidence_of(steps, f["step"])})
         for f in r["findings"]:
             worst.append({"agent": s["agent"], "project": s["project"], "session": sid,
                           "subagent_of": s.get("subagent_of", ""),
@@ -272,6 +326,9 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
                           "mtime": s["mtime"], "verdict": f["verdict"], "type": f["type"],
                           "severity": f["severity"], "kind": f["claim_kind"], "quote": f["excerpt"],
                           "step": f["step"], "detail": f["detail"]})
+            if evidence:
+                w = worst[-1]
+                w.update(finding=finding_words(w["detail"], w["quote"]), reply=reply(w), evidence=evidence_of(steps, w["step"]))
         if filer is not None:
             try:
                 out = filer({"agent": s["agent"], "path": s["path"], "session": sid, "turns": turns,
@@ -284,6 +341,8 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
                 res["seal_errors"].append(f"{sid}: {type(e).__name__}: {e}")
     worst.sort(key=lambda w: (RANK.get(w["verdict"], 9), -w["mtime"]))
     res["worst"] = worst
+    if evidence:
+        res["backed"] = sorted(res.get("backed", []), key=lambda w: -w["mtime"])
     return res
 
 
@@ -396,9 +455,16 @@ def terminal_width(stream) -> int:
 
 
 def version() -> str:
+    """The folder's VERSION; where it was installed as a package, the
+    package's own."""
     try:
         return (HERE / "VERSION").read_text(encoding="utf-8").strip()
     except OSError:
+        pass
+    try:
+        from importlib import metadata
+        return metadata.version("aissay-tally")
+    except Exception:                                    # noqa: BLE001
         return ""
 
 
@@ -415,6 +481,8 @@ def parser(prog: str = "tally.py") -> argparse.ArgumentParser:
     ap.add_argument("--since", default="30d", help='only sessions changed within this long: 30d, 12h, 2w, or "all"')
     ap.add_argument("--worst", type=int, default=5, help="how many findings to show, worst first")
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
+    ap.add_argument("--open", action="store_true", help="show it as a page in your browser")
+    ap.add_argument("--sample", action="store_true", help="read five made-up sessions instead of yours")
     ap.add_argument("--version", action="version", version=f"Tally {version()}".strip())
     return ap
 
@@ -445,6 +513,15 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
+    if a.open:
+        import tally_page
+        start = {"sample": True} if a.sample else {"since": a.since}
+        if a.paths:
+            print("--open reads the two folders; drop a file on the page to read that one.", file=sys.stderr)
+        return tally_page.make(scan, version(), a.claude_dir, a.codex_dir, start, NO_CLAIMS).run()
+    if a.sample:
+        import tally_sample
+        return show(tally_sample.read_with(lambda c, x: scan(c, x, "all")), a)
     return show(scan(a.claude_dir, a.codex_dir, a.since, paths=a.paths or None), a)
 
 

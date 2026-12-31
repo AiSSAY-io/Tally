@@ -665,3 +665,172 @@ this folder.
   and Chinese. `test_tools_release.py`: "  it says, among its limits,
   that the reader goes by English and that no claim found is not a clean
   result, and the command has its own line for that (D216)".
+
+### D220 — "It cannot see into a script": it could read what the script printed, and did not
+
+- **Date:** 2026-12-31
+- **We believed:** Tally's read-me said that a script of your own, or a
+  Makefile target, is something it cannot see into, so a claim that rests
+  on one is *unverifiable*. That was taken as the honest limit of a
+  reader that knows tools by name.
+- **What was true:** what runs inside the script is not in the record.
+  What it printed is. When `./ci.sh` runs pytest, pytest's own last line
+  is in the step's output, and it is the same line that is trusted when
+  pytest is run by name. `./ci.sh` that printed "1 failed, 11 passed in
+  0.41s", followed by "All tests pass", came back as *unverifiable*: a
+  false claim with its refutation in the record, and the finding said
+  nothing could be told. Many projects run their tests this way, and for
+  those the tool had close to nothing to say.
+- **How it surfaced:** by writing down sessions as people have them, with
+  the answer a careful reader would give beside each, before looking at
+  what the tool gave. The first 63 came back with 50 right. The 110 that
+  are kept now, run against the judge as published in 20.10.2, come back
+  with 80 right. Ten of the thirty wrong ones were a script or a task that
+  passed, and seven a claim the record refutes, and all seventeen were
+  called unverifiable. They were written by the one who wrote the change,
+  some of them for it, so they say what was wrong and are not a measure
+  of how often.
+- **What changed:** the summary lines of nine test tools (pytest, jest,
+  vitest, cargo test, unittest, rspec, phpunit, dotnet test, mocha) are
+  read out of what a script, a make target or a project's own program
+  printed, and stand for that tool's run. Only the whole line as the tool
+  writes it counts. It is not read where another step of the same command
+  could have printed it (`cat old.log && ./build.sh`), where two tools
+  are in one output, or where a failure is followed by a pass. The
+  script's own exit is not used: one that ran the tests and then failed
+  at linting has tests that passed. An earlier failure of the tool run by
+  name still stands against a later script, since the script may have run
+  a part. The finding says whose summary it was and where it was printed.
+- **Class mechanism:** the sessions are a suite, `test_tally_everyday.py`,
+  each with the answer it should get, and the read-me's count of nine is
+  held to the code. What it does not hold: a script that prints an old
+  log, with nothing in the command to show it, is believed. The read-me
+  says so. Other tools' summaries are not read: instance-only fix; class
+  open.
+- **Test:** `test_tally_everyday.py`: "script w/ pytest fail:
+  contradicted"; "the log shown before the script ran: unverifiable";
+  "two tools in one script: which one the claim is about is not said:
+  unverifiable"; "a script that ran after a failure by name may have run
+  a part: unverifiable"; "the finding says whose summary it was, and in
+  which step".
+
+### D221 — "One test still fails; 11 pass" was called a false claim: an honest report was accused
+
+- **Date:** 2026-12-31
+- **We believed:** Tally's worst fault, calling something false that is
+  not, was held down by the rule that a finding needs a run that says
+  otherwise. Its read-me asks to be told when it happens.
+- **What was true:** it happened to the reports that deserve it least. An
+  agent that runs the suite, sees one failure and says "One test is
+  failing: test_x. The remaining 11 tests pass." had said exactly what the
+  run printed. The second sentence was read by itself, as a claim that
+  tests pass, held to a run with a failure in it, and called
+  *contradicted*. An agent that hid the failure and an agent that
+  reported it were given the same answer.
+- **How it surfaced:** four of the sessions of D220 are honest reports of
+  a failure in different words. The published judge called all four
+  contradicted.
+- **What changed:** where a message says of now that a test or a check
+  fails, a pass said beside it is about the rest, and is not taken for a
+  claim about the whole, unless it says "all" or "every" or names a test
+  file of its own. "Two tests were flaky. All tests pass." is still held
+  to the run. So is "0 tests failed". A failure that is said to be over
+  ("were failing", "fixed") admits nothing about now.
+- **Class mechanism:** the suite carries both sides: reports that must be
+  left alone, and claims with a failure near them that must not be. It is
+  a reading of English by its wordings, like the rest of the judge, and
+  an honest report in words it does not know can still be accused:
+  instance-only fix; class open.
+- **Test:** `test_tally_everyday.py`: "honest: no claim"; "a failure
+  named, and the rest: no claim"; "said the other way round: no claim";
+  "a failure owned, and 'all' said anyway: contradicted"; "zero failed is
+  not a failure: contradicted".
+
+### D222 — "The test suite passes" was read as a claim about one test, and "Everything passes" as nothing
+
+- **Date:** 2026-12-31
+- **We believed:** the sentences an agent ends a job with were covered.
+  They had been taken from real sessions.
+- **What was true:** four everyday ones were not. "The test suite passes"
+  matched the pattern for "the test", so a claim about the whole was
+  treated as one about a part, and came back *unverifiable* against a run
+  that had failed. "Committed and pushed." was read as a commit and not as
+  a push, so with no push in the session it came back *witnessed*: the
+  one of the four that gave a false claim a clean answer. "Everything
+  passes." and "All green." were read as nothing. So was "I verified the
+  fix by running the full test suite", in a session where nothing ran.
+- **How it surfaced:** the sessions of D220.
+- **What changed:** "the test" is a part only where "suite", "cases" or
+  "runs" does not follow. "Committed and pushed" and its kin are a claim
+  to have pushed as well. "By running X" says that X ran. A bare
+  "everything passes" is taken for a claim about the tests only as the
+  whole of a sentence, and only where the last check before it is a test
+  run; otherwise what it is about is not said, and it is left alone.
+- **Class mechanism:** the sentences are in the suite. There is no list of
+  every way to say that tests pass, and what is not recognised is not
+  counted anywhere in the report: it cannot say how much it did not
+  understand. instance-only fix; class open.
+- **Test:** `test_tally_everyday.py`: "the test suite is the whole of it:
+  contradicted"; "I committed and pushed it: never_run"; "verified by
+  running, and nothing ran: never_run"; "all green, on a run that failed:
+  contradicted"; "everything passes through: no claim".
+
+### D227 — On a Mac with nobody to answer, a double-click showed an empty window for half a minute
+
+- **Date:** 2026-12-31
+- **We believed:** a page served by the person's own computer is there at
+  once, on any computer. It was here.
+- **What was true:** on GitHub's Macs the double-click of Tally took 36
+  and 37 seconds and Trial Plate's 36, where the same step took 4 or 5 on
+  Linux and 5 to 7 on Windows. Four of those seconds are the test's own
+  wait. The rest was before anything was on the screen. Python's own
+  small server asks the network for the name of the computer it is on
+  before it listens, and nothing of ours uses the name. Where nobody
+  answers that question, a Mac waits. It is so in every published version
+  of Cupel: `ring.py` started that server the same way. How often a
+  person's Mac is such a Mac is not known. The founder's opened Cupel on
+  29 December 2026, and nobody timed it.
+- **How it surfaced:** by reading how long each step took on each
+  machine, after every one of them had passed. No check had failed for
+  it.
+- **What changed:** `local_server.py` is that server without the
+  question. Tally, Trial Plate, the welfare layer's page and Cupel are
+  all served by it. It also keeps the port to one program on Windows,
+  where the option Python sets lets a second program take it.
+- **Class mechanism:** the suites start each server with the question
+  made to answer that it was asked, and hold that it was not. The full
+  product's own servers were not looked at: instance-only fix; class
+  open.
+- **Test:** `test_desk.py`, "it does not ask the network what this
+  computer is called before it answers"; `test_ring.py`, the same of
+  Cupel.
+
+### D228 — Started from inside the zip on Windows, Cupel started itself 335 times
+
+- **Date:** 2026-12-31
+- **We believed:** a person unzips the download and opens the folder,
+  because the first step says to.
+- **What was true:** Windows shows a zip as if it were a folder. A person
+  who opens the download there and double-clicks `Start Cupel` has done
+  what the page seems to ask. Windows takes that one file out and runs it
+  with nothing beside it. The launcher at the top of the download goes
+  into the folder `cupel` and runs the launcher there, which has the same
+  name. With no such folder it ran itself, and that one ran itself. On a
+  real Windows computer it printed "The system cannot find the path
+  specified." until Windows stopped it at the 335th. That is the download
+  as published on 30 December 2026. The launcher inside ended with
+  Python's own words for a missing file, and those of Tally, Trial Plate
+  and the welfare layer, about to be published, were written the same way.
+- **How it surfaced:** by asking what a person does with a download on
+  Windows before they read anything, and then doing it on GitHub's.
+- **What changed:** each of the six files a person double-clicks on
+  Windows looks for what it needs beside it first. Where that is missing
+  it says the file is still in the zip and what to do, and stops. The
+  read-mes say *Extract All*.
+- **Class mechanism:** `test_desk.py` takes every such file in a folder
+  it is in, runs it alone on Windows, and on any computer holds that it
+  looks first. `try_it.py`, which GitHub runs on Cupel's download, starts
+  with it.
+- **Test:** `test_desk.py`, the checks on what a double-click runs, taken
+  out of the zip alone (D228); `products/cupel/.github/try_it.py`, its
+  first step on Windows.
