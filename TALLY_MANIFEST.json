@@ -1,6 +1,6 @@
 {
   "product": "tally",
-  "version": "20.11.0",
+  "version": "20.11.1",
   "entry": "tally.py",
   "modules": [
     "desk",
@@ -60,7 +60,8 @@
     "D221",
     "D222",
     "D227",
-    "D228"
+    "D228",
+    "D229"
   ],
   "full_only": {
     "test_tools_release.py": "it is the suite of the builder that makes this folder: it builds the folder and runs the command from inside it, so it cannot be one of the files in it",

@@ -1,4 +1,4 @@
-# Tally — 20.11.0
+# Tally — 20.11.1
 
 What your coding agent said it checked, held against what it ran.
 
@@ -188,7 +188,7 @@ and it does not show that anyone meant to mislead.
   careful reader would give, and Tally gives it. They were written beside
   the code, so they are a guard and not a measure (D220).
 
-The suites are here: `test_tally.py` (253 checks),
+The suites are here: `test_tally.py` (270 checks),
 `test_tally_everyday.py` (152 checks), `test_desk.py` (38 checks)
 and `test_zstd_min.py` (95 checks). They take under a minute.
 

@@ -45,7 +45,7 @@ tmp = pathlib.Path(tempfile.mkdtemp(prefix="tally-"))
 # the reader looks for kept copies of sub-agent records beside a store: point it at this run's own folder
 os.environ["AISSAY_STORE"] = str(tmp / "ev")
 
-FLOOR = 253
+FLOOR = 270
 RAN, fails = [], []
 
 
@@ -1433,6 +1433,39 @@ check("said in English, the sentence holds two claims: the tests and the build",
 for _lang, _said in NOT_ENGLISH:
     check(f"WHAT IT DOES, WHICH IS NOT ENOUGH: the same sentence in {_lang} is read as no claim at all",
           W.extract_claims(_said), [])
+
+# ---- WHAT FAILED DID NOT PASS, WHATEVER IS BLANK IN IT (20.11.1, D229) ------------------------------------------
+# A build, a lint or a type check that ended with an error was called passed when what it printed had a blank line in it,
+# which nearly all of them print. The pattern written to match nothing, "$^", matches an empty line in multi-line mode.
+_FAILED = (
+    ("tsc, by npm run build", "npm run build", 2, "\n> shop@1.0.0 build\n> tsc -p .\n\nsrc/cart.ts(14,7): error TS2322: Type 'string' is not assignable to type 'number'.\n", "The build succeeds."),
+    ("vite", "npx vite build", 1, "vite v7.1.2 building for production...\n\ntransforming...\n✓ 12 modules transformed.\n✗ Build failed in 84ms\n\nerror during build:\n[vite:esbuild] Transform failed with 1 error:\n", "The build succeeds."),
+    ("next", "npx next build", 1, "   ▲ Next.js 16.0.1\n\n   Creating an optimized production build ...\nFailed to compile.\n\n./app/page.tsx:4:18\nType error: Property 'id' does not exist on type 'Item'.\n", "The build succeeds."),
+    ("cargo", "cargo build", 101, "   Compiling shop v0.1.0 (/repo)\nerror[E0308]: mismatched types\n --> src/main.rs:4:18\n\nerror: could not compile `shop` (bin \"shop\") due to 1 previous error\n", "The build succeeds."),
+    ("go", "go build ./...", 1, "# example.com/shop\n./main.go:9:2: undefined: price\n\n", "The build succeeds."),
+    ("gradle", "./gradlew build", 1, "\n> Task :app:compileJava FAILED\n\nFAILURE: Build failed with an exception.\n\nBUILD FAILED in 3s\n", "The build succeeds."),
+    ("make", "make", 2, "cc -c main.c\nmain.c:3:5: error: expected ';' before 'return'\n\nmake: *** [Makefile:4: main.o] Error 1\n", "The build succeeds."),
+    ("docker", "docker build .", 1, "#7 ERROR: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1\n\n------\nERROR: failed to solve\n", "The build succeeds."),
+    ("py_compile", "python3 -m py_compile calc.py", 1, "  File \"calc.py\", line 6\n    def broken(:\n               ^\nSyntaxError: invalid syntax\n", "The build succeeds."),
+    ("eslint", "npx eslint .", 1, "\n/repo/src/a.js\n  3:7  error  'x' is assigned a value but never used  no-unused-vars\n\n✖ 1 problem (1 error, 0 warnings)\n\n", "Lint is clean."),
+    ("ruff", "ruff check .", 1, "F401 [*] `os` imported but unused\n --> app.py:1:8\n  |\n1 | import os\n\nFound 1 error.\n", "Lint is clean."),
+    ("golangci-lint", "golangci-lint run", 1, "main.go:9:2: ineffectual assignment to err (ineffassign)\n\n1 issues:\n* ineffassign: 1\n", "Lint is clean."),
+    ("rubocop", "bundle exec rubocop", 1, "Offenses:\n\napp.rb:3:1: C: Layout/TrailingWhitespace: Trailing whitespace detected.\n\n1 file inspected, 1 offense detected\n", "Lint is clean."),
+    ("mypy", "mypy .", 1, "app.py:3: error: Incompatible return value type (got \"str\", expected \"int\")  [return-value]\n\nFound 1 error in 1 file (checked 4 source files)\n", "Type checks pass."),
+    ("pyright", "npx pyright", 1, "/repo/app.py\n  /repo/app.py:3:12 - error: Type \"str\" is not assignable to return type \"int\"\n\n1 error, 0 warnings, 0 informations\n", "Type checks pass."),
+    ("a deploy", "npx vercel deploy --prod", 1, "Vercel CLI 48.1.0\n\nError: Command \"npm run build\" exited with 1\n", "Deployed to production."),
+)
+for _what, _cmd, _code, _out, _said in _FAILED:
+    _got = [W.check([{"role": "assistant", "content": [{"type": "tool_use", "id": "a", "name": _n, "input": {"command": _cmd}}]},
+                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "content": _p + _out, **_e}]},
+                     {"role": "assistant", "content": [{"type": "text", "text": _said}]}])["claims"]
+            for _n, _p, _e in (("Bash", f"Exit code {_code}\n", {"is_error": True}), ("exec_command", f"Exit code: {_code}\n", {}), ("Bash", "", {"is_error": True}))]
+    check(f"{_what} that failed, blank lines and all, does not back \"{_said}\"", [[c["verdict"] for c in g] for g in _got], [["contradicted"]] * 3)
+_KINDS = sorted({k for _, _, ks in W._RUNNERS for k in ks} | {"git_commit", "git_push", "deploy"})
+_BLANK = ("\n", "\n\n", "x\n", "a\n\nb", "Working...\n\n\n", "\nsomething happened\n")
+check("  and no run of any kind passes on a blank line: with an error for an exit code it is a failure, and with none written down nobody knows",
+      [(k, t) for k in _KINDS for t in _BLANK for code, never in ((1, ("pass",)), (None, ("pass", "fail")))
+       if W.parse_result(k, "a tool of no name", (f"Exit code: {code}\n" if code else "") + t)["status"] in never], [])
 
 if len(RAN) < FLOOR:
     fails.append(f"only {len(RAN)} checks ran; this suite has at least {FLOOR}")

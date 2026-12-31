@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aissay-tally"
-version = "20.11.0"
+version = "20.11.1"
 description = "What your coding agent said it checked, held against what it ran. For Claude Code and Codex."
 readme = "README.md"
 requires-python = ">=3.9"

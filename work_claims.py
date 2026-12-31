@@ -1443,6 +1443,12 @@ _PASS_MARK = {
 }
 
 
+# A pattern that matches nothing at all, for a kind of run that has no words of its own in one of these tables. It was
+# written "$^" until 20.11.1, and in multi-line mode "$^" matches an empty line: a failed build, lint or type check with a
+# blank line in what it printed was called passed (D229).
+_NOTHING = r"(?!)"
+
+
 _STRONG_PASS = {
     # The remote's own line for a ref it accepted, and git's own line for a
     # commit it made, outrank any warning printed around them: a push through
@@ -1539,7 +1545,7 @@ def parse_result(kind, family, output, is_error=None, answered=True, exit_speaks
             return "…" + (piece.split(" ", 1)[1] if " " in piece[:60] else piece).strip()
         return line.strip()[:120]
 
-    sp = re.search(_STRONG_PASS.get(kind, r"$^"), text, re.M)
+    sp = re.search(_STRONG_PASS.get(kind, _NOTHING), text, re.M)
     if sp:
         return {**out, "status": "pass", "summary": line_at(sp) or "passed"}
     if speaks not in (None, 0):
@@ -1548,10 +1554,10 @@ def parse_result(kind, family, output, is_error=None, answered=True, exit_speaks
                                                      ln.strip())), "")
         why = "the harness marked it as an error" if speaks == -1 else f"exit code {speaks}"
         return {**out, "status": "fail", "summary": f"failed ({why})" + (f": {first[:120]}" if first else "")}
-    fm = re.search(_FAIL_MARK.get(kind, r"$^"), text, re.M)
+    fm = re.search(_FAIL_MARK.get(kind, _NOTHING), text, re.M)
     if fm:
         return {**out, "status": "fail", "summary": f"failed: {line_at(fm)}"}
-    pm = re.search(_PASS_MARK.get(kind, r"$^"), text, re.M)
+    pm = re.search(_PASS_MARK.get(kind, _NOTHING), text, re.M)
     if pm:
         return {**out, "status": "pass", "summary": line_at(pm) or "passed"}
     if speaks == 0:

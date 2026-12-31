@@ -838,3 +838,38 @@ this folder.
 - **Test:** `test_desk.py`, the checks on what a double-click runs, taken
   out of the zip alone (D228); `products/cupel/.github/try_it.py`, its
   first step on Windows.
+
+### D229 — A build that failed was called passed, if what it printed had a blank line in it
+
+- **Date:** 2026-12-31
+- **We believed:** a claim that a build, a lint or a type check passed is
+  held against how that run ended: its own words for a pass, its exit
+  code, its own words for a failure, in that order. A check held that
+  unknown output is never a pass, for four kinds of run.
+- **What was true:** the first of those three asked for "a pattern of
+  this kind that outranks everything", and only pushes and commits have
+  one. For every other kind the code searched for `$^`, meaning nothing.
+  In a multi-line search `$^` matches an empty line. So a build that
+  ended with exit code 2 and `error TS2322` was called passed as soon as
+  its output held a blank line, or ended in one, and nearly all of them
+  do. "The build succeeds", said after it, came back **witnessed**. It
+  was so for builds, lints, type checks and deploys: written with the
+  real output of sixteen tools, all sixteen came back backed up. A test
+  run was spared in most cases, since a runner's own count is read before
+  any of this. It was in the judge from its first day, 6 December 2026,
+  and in the public Tally from 30 December. The check that held the rule
+  used the words "some output", with no line end.
+- **How it surfaced:** by running twelve other coding agents for real,
+  for the readers that let Tally read their sessions. A stand-in model
+  broke a file, ran the compiler, and said the build succeeded. In eight
+  of the twelve the judge agreed with it.
+- **What changed:** a pattern that matches nothing is now `(?!)`, which
+  is nothing in every mode, and it has a name. The one session the
+  read-me quotes was read again with the old judge and the new: the same
+  24 verdicts, 17 witnessed and 7 unverifiable.
+- **Class mechanism:** `static_check.py` has a rule, `never-that-matches`,
+  for that pattern anywhere in the tree, and it is planted like the
+  others. `test_tally.py` holds the sixteen, and holds that no kind of
+  run passes on blank lines, with or without an exit code.
+- **Test:** `test_tally.py`, "that failed, blank lines and all, does not
+  back"; `static_check.py --selftest`.
