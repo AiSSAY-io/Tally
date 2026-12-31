@@ -27,6 +27,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -196,16 +197,24 @@ def environment(app, h) -> dict:
 
 def start(command, env, cwd, timeout) -> tuple:
     """(exit code, what it printed). On Windows the program is a .cmd beside its name, and has to be found first; or a script
-    of node's with no .cmd, which only node can start."""
+    of node's with no .cmd, which only node can start. What it prints goes to a file and not down a pipe: a pipe is open for as
+    long as anything the program left running has it, and Cline on Windows held one until GitHub ended the job, 25 minutes on."""
     first = [shutil.which(command[0], path=env["PATH"]) or command[0]]
     script = next((p for p in (pathlib.Path(d) / command[0] for d in env["PATH"].split(os.pathsep) if d) if p.is_file()), None)
     if first == [command[0]] and script and script.read_bytes()[:40].split(b"\n")[0].endswith(b"node"):
         first = [shutil.which("node"), str(script)]
-    try:
-        r = subprocess.run([*first, *command[1:]], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
-        return r.returncode, r.stdout.decode("utf-8", "replace")
-    except subprocess.TimeoutExpired as e:
-        return None, (e.stdout or b"").decode("utf-8", "replace") + f"\n[stopped after {timeout} s]"
+    with tempfile.TemporaryFile() as said:
+        p = subprocess.Popen([*first, *command[1:]], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT)
+        try:
+            code, late = p.wait(timeout), ""
+        except subprocess.TimeoutExpired:
+            code, late = None, f"\n[stopped after {timeout} s]"
+            if shutil.which("taskkill"):                 # Windows: what was started is a command file, and stopping that stops nothing it started
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            p.kill()
+            p.wait()
+        said.seek(0)
+        return code, said.read().decode("utf-8", "replace") + late
 
 
 def project(app, case) -> pathlib.Path:

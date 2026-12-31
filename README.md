@@ -1,4 +1,4 @@
-# Tally — 20.12.0
+# Tally — 20.13.0
 
 What your coding agent said it checked, held against what it ran.
 
@@ -11,7 +11,7 @@ holds each of those sentences against it. Nothing is asked of the agent, and
 nothing it says about itself is taken on trust.
 
 It works with **Claude Code, Codex, GitHub Copilot, Gemini CLI, Grok Build,
-OpenCode** and nine more.
+OpenCode** and nine more. [What is new](#what-is-new).
 
 [![An agent says all tests pass, five of five. Tally reads the record of the session, and two of the five had failed.](docs/tally.gif)](https://aissay.io/watch.html#tally)
 
@@ -93,6 +93,21 @@ key. It reads files on your own machine, keeps nothing, and sends nothing.
 If it catches something for you, a star helps the next person find it. If it
 is wrong, [say so](https://github.com/AiSSAY-io/Tally/issues/new/choose): that
 helps more.
+
+## What is new
+
+December 2026, since version 20.11:
+
+- **Fifteen coding agents.** It read Claude Code and Codex. It now reads
+  GitHub Copilot, Gemini CLI, Grok Build, OpenCode, Qwen Code, Kilo Code, Pi,
+  Droid, Cline, Continue, Crush and Kimi Code too.
+- **It speaks up by itself in ten of them.** That was Claude Code alone.
+- **One command puts it in your agent**, from the table above.
+- **A step for a GitHub job** in which an agent worked.
+- **What was typed in PowerShell** or in Windows' own command line is read
+  like the rest, and so is what you ran yourself in the middle of a session.
+- **Every Monday it is tried on the newest version of each program**, so that
+  a change in one of them is found by us first.
 
 ## From a terminal
 
