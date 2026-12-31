@@ -1,6 +1,6 @@
 {
   "product": "tally",
-  "version": "20.10.1",
+  "version": "20.10.2",
   "entry": "tally.py",
   "modules": [
     "session_reader",
