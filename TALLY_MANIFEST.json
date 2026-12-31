@@ -1,6 +1,6 @@
 {
   "product": "tally",
-  "version": "20.12.0",
+  "version": "20.13.0",
   "entry": "tally.py",
   "modules": [
     "agent_records",
@@ -37,6 +37,7 @@
     ".claude-plugin/plugin.json",
     ".gitattributes",
     ".github/ISSUE_TEMPLATE/it-was-wrong.yml",
+    ".github/workflows/again.yml",
     ".github/workflows/agents.yml",
     ".github/workflows/tests.yml",
     "Start Tally.bat",
