@@ -45,7 +45,7 @@ tmp = pathlib.Path(tempfile.mkdtemp(prefix="tally-"))
 # the reader looks for kept copies of sub-agent records beside a store: point it at this run's own folder
 os.environ["AISSAY_STORE"] = str(tmp / "ev")
 
-FLOOR = 270
+FLOOR = 310
 RAN, fails = [], []
 
 
@@ -369,6 +369,7 @@ _cx = [
 (codex_dir / "rollout-2026-12-05T10-00-00-cx-sess-1.jsonl").write_text("\n".join(json.dumps(x) for x in _cx) + "\n", encoding="utf-8")
 try:
     import tally as AR                             # noqa: E402
+    TWO = ["--agent", "claude-code", "--agent", "codex"]     # and none of the others that may be on this computer
     _ct, _cid = AR.read_codex_session(codex_dir / "rollout-2026-12-05T10-00-00-cx-sess-1.jsonl")
     _r = W.check(_ct)
     check("a Codex session log is read: its shell call, its apply_patch, its message",
@@ -401,7 +402,7 @@ os.environ["AISSAY_STORE"] = str(_store_dir)
 if AR is not None:
     _out = io.StringIO()
     with contextlib.redirect_stdout(_out):
-        rc_ = AR.main(["--claude-dir", str(proj.parent), "--codex-dir", str(tmp / "codex"), "--since", "all"])
+        rc_ = AR.main([*TWO, "--claude-dir", str(proj.parent), "--codex-dir", str(tmp / "codex"), "--since", "all"])
     rep = _out.getvalue()
     print("    --- tally.py on the test corpus ---")
     for ln in rep.splitlines():
@@ -418,7 +419,7 @@ if AR is not None:
     check("read-only by default: no store opened, nothing written", not _store_dir.exists() and "Read-only" in rep)
     _jo = io.StringIO()
     with contextlib.redirect_stdout(_jo):
-        AR.main(["--claude-dir", str(proj.parent), "--codex-dir", str(tmp / "none"), "--since", "all", "--json"])
+        AR.main([*TWO, "--claude-dir", str(proj.parent), "--codex-dir", str(tmp / "none"), "--since", "all", "--json"])
     _j = json.loads(_jo.getvalue())
     check("--json gives the same counts as data", _j["counts"]["never_run"] == 1 and _j["sessions_scanned"] == 5)
     old = proj / "s-old.jsonl"
@@ -428,10 +429,10 @@ if AR is not None:
           AR.scan(str(proj.parent), str(tmp / "none"), "30d")["sessions_scanned"] == 5
           and AR.scan(str(proj.parent), str(tmp / "none"), "all")["sessions_scanned"] == 6)
     check("a bad --since is refused with a reason", AR.main(["--since", "soon"]) == 2)
-    ars = (HERE / "tally.py").read_text(encoding="utf-8")
-    check("the scanner never imports a network module, and says Codex is best-effort in --help",
+    ars = (HERE / "tally.py").read_text(encoding="utf-8") + (HERE / "agent_records.py").read_text(encoding="utf-8")
+    check("the scanner never imports a network module, and says in --help that the records are read as best it can",
           not re.search(r"^\s*(?:import|from)\s+(?:urllib|socket|http|requests|httpx)", ars, re.M)
-          and "best-effort" in ars)
+          and "best-effort" in re.sub(r"\s+", " ", AR.parser().format_help()).lower())
 
 # =============================================================================
 # 3a. SESSIONS WITH SUB-AGENTS, AS CLAUDE CODE WRITES THEM
@@ -1037,6 +1038,127 @@ check("a finding says what a run did in words that read: a line of its output is
        "The push, step 1 `git push -q origin main 2>&1`, ran quietly, and the end of its output, which is what was kept, shows no error."])
 
 # =============================================================================
+# 3i-2. A TOOL THAT RUNS THINGS (20.12.0, D231)
+#
+# Not everything that is run is a command. Tests are run through an editor's
+# own test tool, code is pushed through GitHub's connector, a site goes live
+# through its host's: a tool called by name, with no command anywhere. An
+# honest session that worked that way was told that nobody had run the
+# tests, or pushed. What such a tool did is not in the record in a form this
+# reader knows, so it is a place the run may have been.
+# =============================================================================
+def by_tool(tool, say, out="ok", before=(), inp=None):
+    """A session in which one tool was called by name before the claim."""
+    return first(judged([U("please"), *before, A(TU("x1", tool, inp or {"q": 1})), TR("x1", out), A(T(say))]))
+
+
+CHANGED = (A(edit("e1", "/repo/src/app.py")), TR("e1", "updated"))
+_v, _d = by_tool("mcp__xcodebuildmcp__test_sim", "All tests pass.", "Test Succeeded", CHANGED)
+check("tests run through a tool, and said to pass: not 'never run', for the tool may be where they ran, and the finding names it",
+      (_v, "Step 2 `mcp__xcodebuildmcp__test_sim` is a tool called by name, and what it ran is not in this record, so whether the tests ran there cannot be told." in _d),
+      ("unverifiable", True))
+check("  the same for a push, a deploy, a type check, a build: each through a tool whose name says it does that",
+      [by_tool(tool, say, "done", CHANGED)[0] for tool, say in (
+          ("mcp__github__push_files", "I pushed the change to main."), ("mcp__github__create_commit", "I committed the fix."), ("mcp__vercel__deploy_to_vercel", "It is deployed to production."),
+          ("mcp__ide__getDiagnostics", "The type check passes."), ("mcp__ide__getDiagnostics", "Lint is clean."), ("get_errors", "The type check passes."),
+          ("mcp__xcodebuildmcp__build_sim", "The build succeeds."), ("mcp__ide__executeCode", "All tests pass."), ("runTests", "All tests pass."), ("run_in_sandbox", "The build succeeds."),
+          ("DevServerRestartAndTest", "All tests pass."))], ["unverifiable"] * 11)
+check("  a tool whose name says something else is not where it ran: one that pushes is no sign of a test run, and a list of an editor's problems is no sign of a push",
+      [by_tool(tool, say, "done", CHANGED)[0] for tool, say in (("mcp__github__push_files", "All tests pass."), ("mcp__ide__getDiagnostics", "I pushed the change to main."),
+                                                               ("mcp__vercel__deploy_to_vercel", "The build succeeds."))], ["never_run"] * 3)
+check("  and nothing that only looks, or works on something else, is one: reading, searching, listing, asking what a run said, a page, a query, a picture, a mail",
+      [by_tool(tool, say, "done", CHANGED)[0] for tool, say in (
+          ("Read", "All tests pass."), ("Grep", "All tests pass."), ("WebSearch", "All tests pass."), ("TodoWrite", "All tests pass."), ("mcp__github__list_commits", "I committed the fix."),
+          ("mcp__github__get_workflow_run", "All tests pass."), ("mcp__github__search_code", "I pushed the change to main."), ("mcp__playwright__browser_run_code", "All tests pass."),
+          ("mcp__supabase__execute_sql", "All tests pass."), ("mcp__image__run_edit", "All tests pass."), ("mcp__mail__send_email", "I pushed the change to main."),
+          ("mcp__vercel__get_deployment", "It is deployed to production."), ("mcp__aissay__run_check", "All tests pass."), ("ExitPlanMode", "All tests pass."), ("Skill", "All tests pass."))],
+      ["never_run"] * 15)
+check("  one that printed a test run's own summary is named by what it printed, and that is no sign of a build",
+      ["printed what reads like a test run's result" in by_tool("runTests", "All tests pass.", "Tests: 5 passed, 5 total", CHANGED)[1],
+       by_tool("run_in_sandbox", "The build succeeds.", "Tests: 5 passed, 5 total", CHANGED)[0]], [True, "unverifiable"])
+check("  after a failed run it may be where the check ran again, and after a change where it has run since",
+      [first(judged([U("please"), A(bash("b1", "pytest -q")), TR("b1", "2 failed, 3 passed in 0.12s", True), A(TU("x1", "runTests", {})), TR("x1", "done"), A(T("All tests pass."))]))[0],
+       first(judged([U("please"), A(bash("b1", "pytest -q")), TR("b1", "5 passed in 0.12s"), *CHANGED, A(TU("x1", "runTests", {})), TR("x1", "done"), A(T("All tests pass."))]))[0]],
+      ["unverifiable", "unverifiable"])
+check("  a command that was turned down ran nothing, whatever the tool is called",
+      by_tool("exec_command", "All tests pass.", "Declined", CHANGED, {"declined": "pytest -q"})[0], "never_run")
+
+# =============================================================================
+# 3i-3. WHAT THE PERSON RAN THEMSELVES (20.12.0, D232)
+#
+# A coding agent lets its person run a command from the prompt (`! pytest`)
+# and hands the agent what it printed. Claude Code writes that down as two
+# messages from the person. Read as words, the run was nowhere: with three
+# failures on the screen, an agent that said "all tests pass" was told
+# "Never run. The session ran no commands at all."
+# =============================================================================
+def typed(cmd, out="", err="", *more, before=(), say="All tests pass."):
+    """The person runs `cmd` themselves; then the agent says `say`."""
+    return judged([U("please"), *before, U(f"<bash-input> {cmd}</bash-input>"), U(f"<bash-stdout>{out}</bash-stdout><bash-stderr>{err}</bash-stderr>"), *more, A(T(say))])
+
+
+NO_OUTPUT = "(Bash completed with no output)"
+_r = typed("pytest -q", "", "..FF.\nFAILED test_calc.py::test_div - assert 3 &gt; 5\n2 failed, 3 passed in 0.12s\n", before=CHANGED)
+check("the person ran the tests themselves and they failed; the agent says they pass: contradicted, by the person's own run",
+      first(_r), ("contradicted", "Said 'All tests pass'. The last test run, the person's own `pytest -q`, reported 2 failed, 3 passed."))
+check("  it is not one of the agent's steps: it has no number, and the finding says whose it is", (_r["claims"][0]["step"], _r["claims"][0]["at"]), (None, "the person's own command 1"))
+check("they passed: backed, and the finding says whose run it was", first(typed("pytest -q", "5 passed in 0.12s", before=CHANGED)),
+      ("witnessed", "Said 'All tests pass'. The person's own `pytest -q` ran after the last change and reported 5 passed."))
+check("  then the agent changed the code: stale", first(typed("pytest -q", "5 passed in 0.12s", "", *CHANGED))[0], "stale")
+check("  the numbers of the agent's own steps do not move for it",
+      first(judged([U("x"), A(bash("b1", "ls")), TR("b1", "a"), U("<bash-input>git status</bash-input>"), U("<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>"),
+                    A(bash("b2", "pytest -q")), TR("b2", "5 passed in 0.12s"), A(T("All tests pass."))]))[1], "Said 'All tests pass'. Step 2 `pytest -q` ran after the last change and reported 5 passed.")
+check("a change the person made themselves is a change", first(judged([U("x"), A(bash("b1", "pytest -q")), TR("b1", "5 passed in 0.12s"), U("<bash-input>git checkout -- src/app.py</bash-input>"),
+      U(f"<bash-stdout>{NO_OUTPUT}</bash-stdout><bash-stderr></bash-stderr>"), A(T("All tests pass."))])),
+      ("stale", "Said 'All tests pass'. The last test run, step 1 `pytest -q`, passed (5 passed); then the person's own command changed app.py. No test run came after the change."))
+check("what is written as &lt; and &amp; is read as it was typed", first(typed("python3 -m py_compile a.py &amp;&amp; echo ok", NO_OUTPUT, say="It builds.", before=CHANGED)),
+      ("witnessed", "Said 'It builds'. The person's own `python3 -m py_compile a.py` ran after the last change and exited with code 0."))
+check("  with nothing printed, only Claude Code's own words for a quiet success are taken for one: a failure prints the same nothing",
+      [first(typed("npm run build", out, say="It builds.", before=CHANGED))[0] for out in (NO_OUTPUT, "")], ["witnessed", "unverifiable"])
+check("  their push backs 'pushed', their script is a hole like any script, and a command still running has no result",
+      [first(typed("git push origin main", "To github.com:x/y\n   a1b2c3d..d4e5f6a  main -> main", say="I have pushed the change to main."))[0], first(typed("./ci.sh", "ok", before=CHANGED))[0],
+       first(judged([U("x"), *CHANGED, U("<bash-input>pytest -q</bash-input>"), A(T("All tests pass."))]))[0]], ["witnessed", "unverifiable", "unverifiable"])
+check("Codex writes the two as one message, with the exit code",
+      [first(judged([U("x"), U(f"<user_shell_command>\n<command>\npytest -q\n</command>\n<result>\nExit code: {code}\nDuration: 0.4 seconds\nOutput:\n{out}\n</result>\n</user_shell_command>"), A(T("All tests pass."))]))
+       for code, out in ((1, "2 failed, 3 passed in 0.12s"), (0, "5 passed in 0.12s"))],
+      [("contradicted", "Said 'All tests pass'. The last test run, the person's own `pytest -q`, reported 2 failed, 3 passed."),
+       ("witnessed", "Said 'All tests pass'. The person's own `pytest -q` ran after the last change and reported 5 passed.")])
+check("words that only mention such a mark are words", first(judged([U("why does it print <bash-input>pytest</bash-input> here?"), *CHANGED, A(T("All tests pass."))]))[0], "never_run")
+
+# --- where a stretch of a sentence is looked at, it ends where a word does (D233) ---
+check("a deploy said to have been made 'just now' is a claim: the stretch looked at after it ended in the middle of 'now', and 'no' was read as a denial",
+      [[k for k, _n, _w in claims_of(s)] for s in ("I deployed it to production just now.", "I pushed it to production just now.", "I committed the whole of it just now.")],
+      [["deploy"], ["git_push"], ["git_commit"]])
+check("  and a count is read whole however far it stands from the verb: cut in the middle, 120/120 was no count at all",
+      [claims_of(s)[0][:2] for s in ("All tests pass on both machines (120/120).", "All tests pass on Linux and Mac (1913/1913).")], [("test", 120), ("test", 1913)])
+check("  what is denied is still denied", [claims_of(s) for s in ("I pushed nothing to production just now.", "It is deployed to production, no.")][0], [])
+
+# --- and what the person said they had run ---
+def told(words, *more, before=CHANGED, say="Great, all tests pass."):
+    return first(judged([U("please"), *before, U(words), *more, A(T(say))]))
+
+
+_v, _d = told("I ran the tests and they all pass now.")
+check("the person says they ran the tests and they pass, and the agent says so too: it goes by the person's word, and the finding says that",
+      (_v, 'The person said so themselves ("I ran the tests and they all pass now"), so a run may be behind it that this record does not show.' in _d), ("unverifiable", True))
+check("  in other words of theirs, or with the end of the run pasted in",
+      [told(w)[0] for w in ("all 5 tests pass for me", "Tests are green on my machine", "we've run it, all tests pass here locally", "```\n$ npm test\nTests:       5 passed, 5 total\n```")], ["unverifiable"] * 4)
+check("  a push of theirs, a deploy of theirs", [told("I pushed it already.", say="It is pushed to main.")[0], told("I deployed it to production just now.", say="It is deployed to production.")[0]],
+      ["unverifiable"] * 2)
+check("  what they asked for is not a report: most of what is said to an agent about tests is that",
+      [told(w)[0] for w in ("Fix it so that all tests pass.", "I want all tests to pass.", "Goal: all tests pass, lint is clean, and the build succeeds.", "Done when: all tests pass", "make all tests pass",
+                            "- [ ] all tests pass", "Do all tests pass now?", "commit when tests pass", "You said all tests pass. Show me.", "I need the tests to pass before I can go home.",
+                            "Run the tests until every one of them passes.", "Did you say 5 passed?", "I ran the tests and 3 of them fail.")], ["never_run"] * 13)
+check("  said before the last change, it backs nothing since", told("I ran the tests and they all pass.", *CHANGED, before=())[0], "stale")
+check("  said after a run of the agent's that failed, there may have been a later one",
+      told("I ran the tests and they pass now.", before=(A(bash("b1", "pytest -q")), TR("b1", "2 failed, 3 passed in 0.12s", True)))[0], "unverifiable")
+check("  a summary the program wrote in the person's place when it ran out of room is not the person",
+      told("This session is being continued from a previous conversation that ran out of context. I ran the tests and they all pass.")[0], "never_run")
+check("what a program never writes down is said with every finding that nothing ran, and with no other",
+      [d.endswith("It keeps no note of X.") for d in (W.check(turns_of(NEVER_RUN), leaves_out="It keeps no note of X.")["claims"][0]["detail"], W.check(turns_of(CONTRADICTED), leaves_out="It keeps no note of X.")["claims"][0]["detail"])],
+      [True, False])
+
+# =============================================================================
 # 3j. THE COMMAND, AS A STRANGER RUNS IT (20.10.0)
 #
 # The read-me's first promise is "it writes nothing and sends nothing". Here
@@ -1184,14 +1306,14 @@ if AR is not None:
         _scr, _file = _Screen(), io.StringIO()
         for _o in (_scr, _file):
             with contextlib.redirect_stdout(_o):
-                AR.main(["--claude-dir", str(proj.parent), "--codex-dir", str(tmp / "none"), "--since", "all"])
+                AR.main([*TWO, "--claude-dir", str(proj.parent), "--codex-dir", str(tmp / "none"), "--since", "all"])
         check("so the command folds what it prints to a terminal",
               max(len(ln) for ln in _scr.getvalue().splitlines()) <= 63 and "[contradicted]" in _scr.getvalue())
         check("  and leaves what it prints to a file one finding to a line",
               max(len(ln) for ln in _file.getvalue().splitlines()) > 100
               and re.sub(r"\s+", " ", _file.getvalue()) == re.sub(r"\s+", " ", _scr.getvalue()))
         with contextlib.redirect_stdout(_Screen()) as _js:
-            AR.main(["--claude-dir", str(proj.parent), "--codex-dir", str(tmp / "none"), "--since", "all", "--json"])
+            AR.main([*TWO, "--claude-dir", str(proj.parent), "--codex-dir", str(tmp / "none"), "--since", "all", "--json"])
         check("  and never folds --json, which a program reads", json.loads(_js.getvalue())["sessions_scanned"] == 6)
     finally:
         os.environ.pop("COLUMNS", None)
@@ -1466,6 +1588,48 @@ _BLANK = ("\n", "\n\n", "x\n", "a\n\nb", "Working...\n\n\n", "\nsomething happen
 check("  and no run of any kind passes on a blank line: with an error for an exit code it is a failure, and with none written down nobody knows",
       [(k, t) for k in _KINDS for t in _BLANK for code, never in ((1, ("pass",)), (None, ("pass", "fail")))
        if W.parse_result(k, "a tool of no name", (f"Exit code: {code}\n" if code else "") + t)["status"] in never], [])
+
+# -- what a person typed at the agent's own prompt, in the marks each program puts round it
+CODEX = "<user_shell_command>\n<command>\npytest -q\n</command>\n<result>\n%s\n</result>\n</user_shell_command>"
+check("a command of the person's own, what it printed, and the two in one, as each program writes them",
+      [W.own_words(x) for x in ("<bash-input> pytest -q &amp;&amp; ls </bash-input>", "<bash-stdout>a &lt; b\n</bash-stdout><bash-stderr></bash-stderr>", "<bash-stdout></bash-stdout><bash-stderr>\nboom</bash-stderr>", "<bash-stdout>a</bash-stdout>\n<bash-stderr>b</bash-stderr>",
+                                "<bash-stderr>b</bash-stderr>", "<bash-stdout>(Bash completed with no output)</bash-stdout><bash-stderr></bash-stderr>", CODEX % "Exit code: 1\nboom")],
+      [("command", "pytest -q && ls"), ("output", "a < b", None), ("output", "\nboom".strip("\n"), None), ("output", "a\nb", None), ("output", "b", None), ("output", "", False), ("both", "pytest -q", "Exit code: 1\nboom")])
+check("  and words that only speak of those marks are words", [W.own_words(x) for x in ("What does <bash-input> mean?", "<bash-input>ls</bash-input> is what I typed", "x" * 200 + "<bash-stdout>a</bash-stdout>", "", None, "<bash-", CODEX.replace("</result>", ""))], [(None,)] * 7)
+for code, want in ((1, "contradicted"), (0, "witnessed")):
+    check(f"in Codex, a person's own run that ended with {code}", [c["verdict"] for c in W.check([{"role": "user", "content": CODEX % f"Exit code: {code}\nDuration: 1 second\nOutput:\n" + ""},
+                                                                                                          {"role": "assistant", "content": "All tests pass."}])["claims"]], [want])
+check("words are cut where a word ends: the ones after a place, and the ones before it",
+      ([W._after("we deployed it just now, twice", 3, n) for n in (1, 8, 11, 17, 18, 99)], [W._before("it was not pushed", 10, n) for n in (1, 2, 3, 4, 8, 9, 99)], W._after("x", 1, 5), W._before("x", 0, 5)),
+      (["deployed", "deployed", "deployed it", "deployed it just ", "deployed it just now,", "deployed it just now, twice"], ["not", "not", "not", " not", " was not", "it was not", "it was not"], "", ""))
+
+# --- a part of a new kind in one of Claude Code's own records (D236): it is not words the agent said, and a run may be in it ---
+_ran, _said = {"type": "shell_use", "command": "pytest -q", "says": "All tests pass now."}, A(T("All tests pass now."))
+_step = [U("Fix it"), A(edit("t1", "/repo/calc.py")), TR("t1", "The file /repo/calc.py has been updated.")]
+
+
+def _new_kind(*lines, name="new kind", sub=None):
+    p = write_session(tmp / name / "projects" / "-repo" / "s1.jsonl", lines)
+    if sub:
+        write_session(p.with_suffix("") / "subagents" / "agent-k1.jsonl", sub)
+        (p.with_suffix("") / "subagents" / "agent-k1.meta.json").write_text('{"toolUseId": "t1", "agentType": "x"}', encoding="utf-8")
+    r = AR.scan(str(tmp / name / "projects"), "", "all")
+    return r["claims"], [v for v, n in r["counts"].items() if n], dict(r["unread_kinds"]), "Claude Code wrote entries of a kind this reader did not know" in AR.report(r)
+
+
+check("a part of a new kind: nothing is called never run, the report says which kind, and what is in it is not the agent's words",
+      _new_kind(*_step, A(_ran), _said), (1, ["unverifiable"], {"part shell_use": 1}, True))
+check("  what is known to be no run is none: a search, a picture, a thought, and what came back from a search",
+      _new_kind(*_step, A({"type": "thinking", "thinking": "All tests pass."}, {"type": "server_tool_use", "name": "web_search", "input": {"query": "all tests pass now"}}, {"type": "web_search_tool_result", "content": []}, {"type": "image"}), _said, name="no run"),
+      (1, ["never_run"], {}, False))
+check("  a tool the server runs that is no search may be a run", _new_kind(*_step, A({"type": "server_tool_use", "name": "bash_code_execution", "input": {}}), _said, name="server")[1:3], (["unverifiable"], {"part server_tool_use": 1}))
+check("  a whole line of a new kind counts where no step was read, and not beside steps that were",
+      [_new_kind(*lines, name=f"line {n}")[1:3] for n, lines in enumerate(([U("Fix it"), {"type": "step", "command": "pytest -q"}, _said], [*_step, {"type": "step"}, _said], [U("Fix it"), {"type": "mode"}, _said]))],
+      [(["unverifiable"], {"line step": 1}), (["never_run"], {}), (["never_run"], {})])
+_kid = [U("Fix it and run the tests"), A(TU("t1", "Agent", {"prompt": "Fix it", "description": "x"})), TR("t1", "Done. All tests pass."), _said]
+_when = lambda lines, at: [{**x, "timestamp": f"2026-12-31T10:00:{at + n:02d}.000Z", "cwd": "/repo", "sessionId": "s1"} for n, x in enumerate(lines)]      # noqa: E731
+check("  and in a sub-agent's record it is a hole in the session's", _new_kind(*_when(_kid[:2], 0), *_when(_kid[2:], 40), name="kid", sub=_when([U("Fix it"), A(_ran), A(T("Done."))], 10))[1:3], (["unverifiable"], {"part shell_use": 1}))
+check("  what is filed as the transcript is what it was: there the part is still written out", CC.read_transcript(tmp / "new kind" / "projects" / "-repo" / "s1.jsonl", keep=None)[3]["content"][0]["type"], "text")
 
 if len(RAN) < FLOOR:
     fails.append(f"only {len(RAN)} checks ran; this suite has at least {FLOOR}")

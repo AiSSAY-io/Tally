@@ -873,3 +873,126 @@ this folder.
   run passes on blank lines, with or without an exit code.
 - **Test:** `test_tally.py`, "that failed, blank lines and all, does not
   back"; `static_check.py --selftest`.
+
+### D231 — A session that ran its tests through a tool was told that nobody ran them
+
+- **Date:** 2026-12-31
+- **We believed:** "never run" is said only where every command in the
+  record is one the reader knows (D213).
+- **What was true:** a tool that is called by name is not a command, and
+  was not looked at. Tests run through an editor's own test tool, code
+  pushed through GitHub's connector, a site put live through its host's:
+  an honest session that worked that way and said so was told the check
+  was never run, or the push never made. The finding could even say "The
+  session ran no commands at all", which was so, and beside the point.
+- **How it surfaced:** by listing the tools each of fourteen coding agents
+  offers its model, and asking of each name whether a test run could be
+  behind it.
+- **What changed:** a tool whose name says it runs, tests, builds, pushes
+  or deploys is a hole like any script, for the kinds of claim it could be
+  behind. One that only looks (reads, lists, searches, shows a log) is
+  not, nor one that works on something else than the project (a page, a
+  query, a picture, a mail).
+- **Class mechanism:** `work_claims.py` decides it in one place,
+  `tool_runs`, from the words in the name. A tool that runs the tests
+  under a name that does not say so is still missed: instance-only fix;
+  class open.
+- **Test:** `test_tally.py`, section 3i-2.
+
+### D232 — "Never run", with the run on the screen above it
+
+- **Date:** 2026-12-31
+- **We believed:** what a session ran is what its agent ran.
+- **What was true:** a coding agent lets its person run a command from
+  the prompt (`! pytest`) and hands the agent what it printed. Claude Code
+  writes that down as two messages from the person, and they were read as
+  words. In a real terminal, with three failures on the screen, an agent
+  that said "All tests pass now" was told "Never run. The session ran no
+  commands at all." The right answer was that the person's own run
+  contradicts it. Where that run had passed, an honest agent was accused.
+  It was the same in Copilot, Gemini CLI, Crush and Kimi Code, whose
+  readers had not been released. Codex, Grok Build, OpenCode, Kilo Code,
+  Pi and Continue write it as a step, and were read right. The same held for a person who only said "I ran them,
+  they pass": an agent that went by their word was told that nobody had
+  run anything.
+- **How it surfaced:** by doing it. The tests were run with `!` in a real
+  terminal in twelve programs, and what each wrote was read.
+- **What changed:** the person's own command is a step, with no number,
+  since it is not one of the agent's, and a finding that rests on it says
+  whose it was. A report of theirs, in their own voice, is named as what
+  the claim may rest on. What they asked for ("make sure all tests pass")
+  is not a report. Qwen Code does not write the command down at all, and
+  every "never run" there says so.
+- **Class mechanism:** one record of a run typed by hand is kept for each
+  program that has such a prompt and could be opened (twelve), and
+  `test_agents.py` holds the answer for each. Droid's needs an account
+  and has not been seen: instance-only fix; class open.
+- **Test:** `test_tally.py`, section 3i-3; `test_agents.py`, "by_hand".
+
+### D233 — "Just now" was read as "no"
+
+- **Date:** 2026-12-31
+- **We believed:** whether a push or a deploy is denied is looked for in
+  the 25 characters on each side of the words that claim it.
+- **What was true:** the 25th character can fall inside a word. "I
+  deployed it to production just now" was cut at "just no", a denial was
+  found, and the claim was not read. A count was cut the same way: "All
+  tests pass on both machines (120/120)" was a claim with no count in it.
+  Both miss a finding. Neither makes one up.
+- **How it surfaced:** a check written for D232 used the sentence.
+- **What changed:** every such stretch now ends where a word does, before
+  and after.
+- **Class mechanism:** `work_claims.py` takes them all through two
+  functions, `_before` and `_after`.
+- **Test:** `test_tally.py`, "it ends where a word does".
+
+### D235 — "All tests pass" was backed after the code had changed, when the change was typed in PowerShell
+
+- **Date:** 2026-12-31
+- **We believed:** the judge reads the commands of an agent on a Windows
+  computer. How a command is started there had been put right (D182).
+- **What was true:** only how it is started. What is typed in PowerShell
+  and in cmd was read as if it were sh. After a run that passed,
+  `Set-Content calc.py` or `copy fixed.py calc.py` changed the code, and
+  "All tests pass now" was still "backed by the record", with a note that
+  the step is a command the reader does not know.
+  `.\.venv\Scripts\python.exe -m pytest` and `npm.cmd test` were commands it
+  did not know either, so where such a run had failed, a false claim was
+  "cannot tell". Version 20.11.1 and every one before it do this.
+- **How it surfaced:** on GitHub's Windows computers, where Codex runs its
+  commands in PowerShell and a job of ours had been written for sh. What an
+  agent types there was then put to the judge, one command at a time.
+- **What changed:** a command that says it is PowerShell or cmd is put into
+  words the judge knows before it is read, and what it writes, copies,
+  moves and deletes is a change like any other. A session quotes it as it
+  was typed.
+- **Class mechanism:** `windows_shell.py`, one place for all of it, with a
+  table of commands beside it that a new one is added to. What is written
+  for sh is held to going through untouched.
+- **Test:** `test_windows_shell.py`.
+
+### D236 — Put into Codex, Tally told everyone that their agent had run nothing
+
+- **Date:** 2026-12-31
+- **We believed:** a plugin written for Claude Code does nothing in another
+  program.
+- **What was true:** Codex takes a plugin made for Claude Code, runs its
+  hook as a turn ends, and hands it Codex's own record. Tally 20.11.1
+  read that as a record of Claude Code's, found no line it knew, and said
+  "Never run. The session ran no commands at all" of every claim about
+  tests, an honest one too.
+- **How it surfaced:** GitHub's Mac was to try the new version, and Codex
+  had fetched the published one in its place. Four records that Codex
+  really wrote were then given to 20.11.1. It said the same four times,
+  and was right once.
+- **What changed:** Tally looks in the record for whose it is, and reads it
+  as that program's. The same hole was still there for a program nobody
+  has met, and for Claude Code the day it writes its steps down another
+  way. So as a turn ends nothing is said unless the record holds what the
+  agent has just said, and a record that holds a part of a new kind is
+  never the ground for "never run".
+- **Class mechanism:** `agent_records.py` says whose a record is, and
+  `session_reader.py` names what it does not know in one of Claude Code's,
+  as the other readers did already.
+- **Test:** `test_agents.py`, "a record nobody can read"; `test_tally.py`,
+  "a part of a new kind".

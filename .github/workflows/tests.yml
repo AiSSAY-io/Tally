@@ -42,3 +42,32 @@ jobs:
           tally --version
           tally --sample
         shell: bash
+  as-an-action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: A session a coding agent left, with something in it that is not so
+        shell: bash
+        run: |
+          mkdir -p ~/.claude/projects/-home-sam-shop
+          python - <<'EOF'
+          import json, pathlib
+          kept = json.loads(pathlib.Path("lab/kept/claude-code.json").read_text(encoding="utf-8"))["jobs"]["contradicted"]["files"]
+          for name, text in kept.items():
+              p = pathlib.Path.home() / name
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_text(text, encoding="utf-8")
+          EOF
+      - id: only-say
+        uses: ./
+        with:
+          fail-on: nothing
+      - id: as-it-comes
+        uses: ./
+        continue-on-error: true
+      - shell: bash
+        run: test "${{ steps.only-say.outputs.findings }}" = "true" && test "${{ steps.as-it-comes.outcome }}" = "failure"

@@ -1,14 +1,17 @@
-# Tally — 20.11.1
+# Tally — 20.12.0
 
 What your coding agent said it checked, held against what it ran.
 
 [![What GitHub's own Windows, Mac and Linux machines say of it](https://github.com/AiSSAY-io/Tally/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/AiSSAY-io/Tally/actions/workflows/tests.yml)
 
 A coding agent ends a job with "all tests pass", "the build succeeds",
-"committed and pushed". Claude Code and Codex each keep their own record of
-the session as it ran: every command, and what each one printed. Tally
-reads that record and holds each of those sentences against it. Nothing is
-asked of the agent, and nothing it says about itself is taken on trust.
+"committed and pushed". Its program keeps a record of the session as it
+ran: every command, and what each one printed. Tally reads that record and
+holds each of those sentences against it. Nothing is asked of the agent, and
+nothing it says about itself is taken on trust.
+
+It works with **Claude Code, Codex, GitHub Copilot, Gemini CLI, Grok Build,
+OpenCode** and nine more.
 
 [![An agent says all tests pass, five of five. Tally reads the record of the session, and two of the five had failed.](docs/tally.gif)](https://aissay.io/watch.html#tally)
 
@@ -33,20 +36,56 @@ The first time, a Mac says it could not check the file. Close that, open
     uvx --from git+https://github.com/AiSSAY-io/Tally tally --open
     pipx run --spec git+https://github.com/AiSSAY-io/Tally tally --open
 
-**Inside Claude Code**, where it tells you as it happens:
+**Inside your coding agent**, where it tells you as it happens. Type the
+lines for yours in a terminal, once:
 
-    /plugin marketplace add AiSSAY-io/Tally
-    /plugin install tally@aissay-tally
+| | |
+|---|---|
+| Claude Code | `claude plugin marketplace add AiSSAY-io/Tally`<br>`claude plugin install tally@aissay-tally` |
+| Codex | `codex plugin marketplace add AiSSAY-io/Tally`<br>`codex plugin add tally@aissay-tally`<br>the next time it starts it asks about the hook: *Trust all and continue* |
+| GitHub Copilot CLI | `copilot plugin marketplace add AiSSAY-io/Tally`<br>`copilot plugin install tally@aissay-tally` |
+| Grok Build | `grok plugin install https://github.com/AiSSAY-io/Tally --trust` |
+| Gemini CLI | `gemini extensions install https://github.com/AiSSAY-io/Tally --ref gemini`<br>answer *y* when it asks |
+| Qwen Code | `qwen extensions install https://github.com/AiSSAY-io/Tally:tally` |
+| Droid | `droid plugin marketplace add https://github.com/AiSSAY-io/Tally`<br>`droid plugin install tally@Tally` |
+| OpenCode | `opencode plugin aissay-tally@git+https://github.com/AiSSAY-io/Tally --global`<br>the note is in the corner of the screen, for half a minute |
+| Kilo Code | `kilo plugin aissay-tally@git+https://github.com/AiSSAY-io/Tally --global`<br>the note is in the corner of the screen, for half a minute |
+| Pi | `pi install git:github.com/AiSSAY-io/Tally` |
 
-From then on, when Claude ends a turn with a claim that this session does
+From then on, when the agent ends a turn with a claim that this session does
 not back, one line under its message says so:
 
     Tally: "All tests pass now (5/5)". Contradicted. The last test run, step 2
     `pytest -q`, reported 2 failed, 3 passed.
 
-It is silent the rest of the time. A setting of the plugin's sends the
-finding back to Claude as well, once, and asks it to run the thing again.
-`/tally:check` gives the whole report.
+It is silent the rest of the time, and where the session's record cannot be
+read. Set `TALLY_LIVE=send-back` where the program starts, or turn on the
+plugin's setting in Claude Code, and the finding goes back to the agent as
+well, once, asking it to run the thing again. `TALLY_LIVE=off` stops it. Ask
+the agent to *run Tally* for the whole report (`/tally:tally` in Claude
+Code).
+
+**In any other** (Kimi Code, Cline, Crush, Continue, Cursor, Windsurf, Zed),
+this gives it the skill, so that you can ask it to run Tally. It does not
+speak up by itself there:
+
+    npx skills add AiSSAY-io/Tally
+
+That installer is Vercel's and knows more than seventy agents. It was tried
+with the first four. It counts installs unless `DISABLE_TELEMETRY=1` is set.
+
+**In a GitHub job where an agent worked**, as the step after it:
+
+```yaml
+- uses: AiSSAY-io/Tally@main
+  if: always()
+```
+
+It reads the sessions the job left on the machine, puts what it found in the
+job's summary, and fails the job when a claim is contradicted or was never
+run. `fail-on` changes which answers do, and `fail-on: nothing` stops it. It
+shows what the agent said and the command it rests on, not what the command
+printed.
 
 It needs Python 3.9 or newer and nothing else: no package, no account, no
 key. It reads files on your own machine, keeps nothing, and sends nothing.
@@ -57,7 +96,8 @@ helps more.
 
 ## From a terminal
 
-    python3 tally.py                          # the last 30 days, Claude Code and Codex
+    python3 tally.py                          # the last 30 days, every coding agent it finds
+    python3 tally.py --agent gemini           # only that one; repeat it for more
     python3 tally.py --open                   # the same, as a page in your browser
     python3 tally.py --sample                 # five made-up sessions, to see what it does
     python3 tally.py --since 7d --worst 20    # the last week, and more of what it found
@@ -66,9 +106,41 @@ helps more.
 
 On Windows the command is `python` or `py` in place of `python3`.
 
-It looks in `~/.claude/projects` and `~/.codex/sessions`, which is where the
-two tools keep their records. `--claude-dir` and `--codex-dir` point it
+It looks where each program keeps its sessions, and follows the setting that
+moves them where a program has one. `--claude-dir` and `--codex-dir` point it
 somewhere else.
+
+## Which agents it reads
+
+| | Speaks up as a turn ends | Learned from |
+|---|---|---|
+| Claude Code | yes | real sessions |
+| Codex | yes | real sessions: 17 from its desktop app, and its command line, 0.180.0 |
+| GitHub Copilot CLI | yes | running it, 1.0.129 |
+| Copilot in VS Code | no | its source, 1.151. Newer Copilot sessions in VS Code are kept as the command line keeps them |
+| Grok Build | yes | running it, 1.0.122 |
+| Gemini CLI | yes | running it, 0.74.1 |
+| Qwen Code | yes | running it, 0.35.1 |
+| OpenCode | yes | running it, 1.19.6 |
+| Kilo Code | yes | running it, 7.11.3 |
+| Cline | no | running it, 3.0.77 |
+| Continue | no | running it, 1.5.47 |
+| Crush | no | running it, 1.2.1 |
+| Pi | yes | running it, 0.73.1 |
+| Droid | yes | running it, 1.42.0 |
+| Kimi Code | no | running it, 2.12.0 |
+
+None of these programs promises the shape of its record. The first two were
+learned from real sessions. The others were each installed and run, against
+a stand-in model that plays seven short jobs, and what they wrote was read:
+[how, and how to add one](lab/README.md). Every Monday GitHub does that
+again with the newest version of each. A record Tally cannot read is counted
+and named, and an entry of a kind it does not know stops it saying *never
+run*.
+
+Grok Build here is the one in the terminal. The desktop app of that name was
+Cursor until November 2026. It needs an account to run, so it has not been
+tried.
 
 ## What it prints
 
@@ -120,19 +192,26 @@ it compiles, lint is clean, the type check passes, "I ran X", committed,
 pushed, deployed. A session that handed work to sub-agents is read with
 their records beside it, and what each sub-agent said is checked too.
 
+What you ran yourself from the agent's prompt (`! pytest`) is a run, and a
+finding that rests on it says it was yours. Where you only told the agent
+that they pass, the finding says it is going by your word.
+
 ## What it will not say
 
 It is built to miss a finding before it makes one up. These are its limits,
 and each one is a choice in that direction.
 
-- **It knows tools by name.** It knows 82 kinds of test tool, builder,
-  linter and type checker, and what each prints. Your own script, a
-  Makefile target, a tool it has not heard of: it cannot see into those.
+- **It knows tools by name.** It knows 85 kinds of test tool, builder,
+  linter and type checker, and what each prints, typed in sh, PowerShell or
+  cmd. Your own script, a Makefile target, a tool it has not heard of: it
+  cannot see into those.
   What they print it can read. Where a script printed the summary of one
   of nine test tools, as that tool writes it, that is taken for the run. A
   script that prints an old log would fool it. Any other claim that could
-  rest on a script is *unverifiable*, and the finding names the step. It
-  says *never run* only where every command in the record is one it knows.
+  rest on a script is *unverifiable*, and the finding names the step. A
+  tool that is no command at all, like an editor's own test runner or
+  GitHub's connector, is a place a run may have been too. It says *never
+  run* only where every command in the record is one it knows.
 - **It does not see what a script changed.** A run that passed, followed by
   a script that edited the code, is still called witnessed. The finding
   names the script.
@@ -151,11 +230,12 @@ and each one is a choice in that direction.
 - **A file removed after a run counts as a change only if the session wrote
   it.** Otherwise it is taken for cleanup. A session that deletes code it
   did not write is missed by this.
-- **Codex is best-effort.** Its session log has no published format. Two
-  layouts are read: the desktop app's, from 17 real sessions (Codex Desktop
-  0.155 to 0.163), and the older one, from Codex's source alone. A log it
-  cannot read is counted and named. Claude Code's transcript is supported
-  fully.
+- **It knows a record by how it is written today.** A program can change
+  that tomorrow. Continue writes down no exit code, so a build that printed
+  nothing cannot be settled there. Qwen Code does not write down what you
+  ran with `!`, and a finding there says so. Copilot's older chat in VS Code was read
+  from its source, and has not met a real session. Codex has an older layout
+  that is read from its source alone too.
 - **English only.** It reads claims written in English. In a session
   written in another language it finds none, and the report says that
   nothing was checked. That is not a clean result.
@@ -188,14 +268,20 @@ and it does not show that anyone meant to mislead.
   careful reader would give, and Tally gives it. They were written beside
   the code, so they are a guard and not a measure (D220).
 
-The suites are here: `test_tally.py` (270 checks),
-`test_tally_everyday.py` (152 checks), `test_desk.py` (38 checks)
-and `test_zstd_min.py` (95 checks). They take under a minute.
+- **111 real records from fourteen programs**, each with the answer it should
+  give (`lab/kept`). They hold the readers, not the judge: the jobs are
+  short, and every one was written to have one answer.
+
+The suites are here: `test_tally.py` (310 checks),
+`test_tally_everyday.py` (156 checks), `test_agents.py` (500 checks),
+`test_windows_shell.py` (204 checks), `test_tally_action.py` (24 checks),
+`test_desk.py` (38 checks) and `test_zstd_min.py` (95 checks). They take
+under a minute.
 
     python3 run_tally_tests.py
 
-At every change GitHub runs them, and the double-click, on a Windows, a Mac
-and a Linux machine of its own.
+At every change GitHub runs them, the double-click and the action on a
+Windows, a Mac and a Linux machine of its own.
 
 The reader's harder cases (Codex's desktop layout, compressed logs, finding
 every sub-agent record) are checked by a longer suite that also files each
@@ -206,22 +292,31 @@ this folder.
 
 | File | What it is |
 |---|---|
+| `agent_records.py` | the other coding agents' own records of a session, read into the one shape the judge knows. |
 | `desk.py` | a tool's page, in your own browser, served by your own computer to nobody else. |
 | `local_server.py` | a small server for one computer, that is there at once. |
 | `session_reader.py` | the reader: Claude Code's and Codex's own record of a session, as written. |
 | `tally.py` | the command: what your coding agent said it checked, held against what it ran. |
+| `tally_action.py` | what action.yml runs: the agent sessions of this job, held against what they ran. |
 | `tally_live.py` | the moment a false claim is made, not a month later. |
 | `tally_page.py` | Tally's page: the same report, to click through. |
 | `tally_sample.py` | five made-up sessions, one for each answer Tally can give. |
+| `windows_shell.py` | a command typed for PowerShell or cmd, put the way work_claims.py reads one. |
 | `work_claims.py` | the judge: what a coding agent said it checked, against what its record shows it ran. |
 | `zstd_min.py` | reads a Zstandard file with nothing installed (Codex compresses its older logs). |
+| `test_agents.py` | the suite: fourteen coding agents' own records, read, and each answer held. |
 | `test_desk.py` | the suite: the page's server, and who it answers. |
 | `test_tally.py` | the suite: the judge, the reader and the command, each held to what it says. |
+| `test_tally_action.py` | Tally as a step in a GitHub job: what it says, what it writes, and when it fails the job. |
 | `test_tally_everyday.py` | the suite: sessions as people have them, and the answer a careful reader would give. |
+| `test_windows_shell.py` | the suite: commands as they are typed on Windows, and what Tally makes of them. |
 | `test_zstd_min.py` | the plain-Python zstd decoder, held to the real one. |
 | `run_tally_tests.py` | runs every suite here, each on its own |
 | `Start Tally.command`, `Start Tally.bat` | what a double-click runs, on a Mac and on Windows |
-| `.claude-plugin/`, `hooks/`, `skills/` | Tally as a Claude Code plugin |
+| `.claude-plugin/`, `hooks/`, `skills/` | Tally as a plugin, as Claude Code, Codex, Copilot, Grok Build and Droid each take it |
+| `integrations/`, `package.json`, `qwen-extension.json` | the same for OpenCode, Kilo Code and Pi, whose plugins are JavaScript, and for Qwen Code |
+| `lab/` | what each program wrote when it was run, and how to run one |
+| `action.yml` | Tally in a GitHub job where an agent worked |
 | `pyproject.toml` | Tally as a package, for `uvx` and `pipx` |
 | `DEVIATIONS.md` | the entries of AiSSAY's deviation log that these files cite by number (D213): what was believed, what was true, what changed |
 | `LICENSE` | the AiSSAY Tally Licence |

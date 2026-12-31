@@ -1,0 +1,20 @@
+{
+  "name": "tally",
+  "version": "20.12.0",
+  "description": "What your coding agent said it checked, held against what it ran. When a claim is not backed by the session, one line under the agent's message says so.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "tally",
+            "command": "node",
+            "args": ["${extensionPath}/integrations/stop.js"],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
