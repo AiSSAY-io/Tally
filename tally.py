@@ -5,13 +5,13 @@
 tally.py — the command: what your coding agent said it checked, held against what it ran.
 
 A coding agent ends a job with "all tests pass", "the build succeeds",
-"lint is clean", "committed and pushed". Claude Code and Codex each keep
-their own record of the session as it ran: every command, and what each
-one printed. Tally reads that record and holds each of those sentences
-against it. Nothing is asked of the agent, and nothing it says about
-itself is taken on trust.
+"lint is clean", "committed and pushed". Its program keeps a record of
+the session as it ran: every command, and what each one printed. Tally
+reads that record and holds each of those sentences against it. Nothing
+is asked of the agent, and nothing it says about itself is taken on trust.
 
-    python3 tally.py                      # the last 30 days, Claude Code and Codex
+    python3 tally.py                      # the last 30 days, every coding agent it finds
+    python3 tally.py --agent gemini       # only that one (repeat it for more)
     python3 tally.py --since 7d           # the last week
     python3 tally.py --worst 20           # show more of what it found
     python3 tally.py --json               # the whole result as data
@@ -28,9 +28,14 @@ Each claim comes back as one of five things:
   unverifiable   the record cannot settle it, and the finding says why
 
 Options:
-  FILE ...           session files to read, instead of the two folders
-  --claude-dir DIR   Claude Code's projects folder (default ~/.claude/projects)
-  --codex-dir DIR    Codex's sessions folder (default ~/.codex/sessions)
+  FILE ...           session files to read, instead of looking for them
+  --agent NAME       only this coding agent's sessions (repeat it for more):
+                     claude-code, codex, copilot, vscode, grok, gemini, qwen,
+                     opencode, kilo, cline, continue, crush, pi, droid, kimi
+  --claude-dir DIR   Claude Code's projects folder (default ~/.claude/projects,
+                     or where CLAUDE_CONFIG_DIR says)
+  --codex-dir DIR    Codex's sessions folder (default ~/.codex/sessions, or
+                     where CODEX_HOME says)
   --since N[dhw]     only sessions changed in the last N days/hours/weeks (default 30d; "all" for every one)
   --worst N          how many findings to show, worst first (default 5)
   --json             print the whole result as JSON instead of the report
@@ -57,11 +62,12 @@ only where every command in the record is one it knows. It does not see
 what a script changed, and it does not read minds: a sentence it cannot
 place as a claim is left alone. README.md says what it was measured on.
 
-CODEX IS BEST-EFFORT. Claude Code's transcript is supported fully. Codex's
-session log has no published format; session_reader.py reads the two
-layouts Codex writes, one of them from real sessions and the other from
-Codex's source alone, and says so in its own notes. A log that cannot be
-read is counted and named, not guessed at.
+HOW WELL IT KNOWS EACH AGENT. Best-effort: none of these programs promises
+the shape of its record. Claude Code's and Codex's were learned from real
+sessions (session_reader.py), and the rest by running each program and
+reading what it wrote (agent_records.py, which names the version, and the
+one that was read from its source alone). A record that cannot be read is
+counted and named, not guessed at.
 """
 
 from __future__ import annotations
@@ -84,6 +90,7 @@ if __name__ == "__main__":
     # the command: a program that imports this one keeps its own setting.
     sys.dont_write_bytecode = True
 
+import agent_records               # noqa: E402
 import session_reader              # noqa: E402
 import work_claims                 # noqa: E402
 
@@ -128,10 +135,31 @@ def _entry(agent: str, p: pathlib.Path, mt: float) -> dict:
     project = p.parent.name if agent == "claude-code" else ""
     if agent == "claude-code" and p.parent.name == "subagents" and p.name.startswith("agent-"):
         of, project = p.parent.parent.name, p.parent.parent.parent.name
-    return {"agent": agent, "path": p, "mtime": mt, "project": project, "subagent_of": of}
+    return {"agent": agent, "path": p, "inner": None, "mtime": mt, "project": project, "subagent_of": of}
 
 
-def find_sessions(claude_dir, codex_dir, since_s) -> list:
+def _other(s: dict) -> dict:
+    """The same entry for a session of one of the other agents (agent_records.find)."""
+    return {**s, "project": "", "subagent_of": s["of"]}
+
+
+def _key(s: dict) -> str:
+    """What tells one session from another: its file, and which one in it where the file is a database."""
+    return f"{s['path']}#{s['inner']}" if s.get("inner") else str(s["path"])
+
+
+def default_roots() -> tuple:
+    """(where Claude Code keeps its sessions, where Codex does): the places
+    each uses when nothing is set, or the one its own setting names."""
+    def under(setting, home, folder):
+        return f"{(os.environ.get(setting) or '').strip() or home}/{folder}"
+    return under("CLAUDE_CONFIG_DIR", "~/.claude", "projects"), under("CODEX_HOME", "~/.codex", "sessions")
+
+
+def find_sessions(claude_dir, codex_dir, since_s, others=(), bad=None) -> list:
+    """Every session on this computer changed within `since_s` seconds.
+    `others` names the agents to look for beside Claude Code and Codex; one
+    whose records could not be listed is put in `bad`, with why."""
     now = time.time()
     out = []
     # Codex compresses a rollout nobody has touched for a while
@@ -152,36 +180,85 @@ def find_sessions(claude_dir, codex_dir, since_s) -> list:
             if since_s is not None and now - mt > since_s:
                 continue
             out.append(_entry(agent, p, mt))
+    for agent in others:
+        try:
+            out += [_other(s) for s in agent_records.find(agent) if since_s is None or now - s["mtime"] <= since_s]
+        except (session_reader.Unreadable, OSError) as e:
+            if bad is not None:
+                bad.append(f"{agent_records.NAMES[agent]}: {e}")
     return out
 
 
 def named_sessions(paths) -> tuple:
     """([session entries], [what could not be used]) for files named on the
-    command line. A file whose name begins "rollout-" is Codex's; any other
-    is read as Claude Code's."""
+    command line. Whose each one is comes from what is in it, whatever it is
+    called. One that is none of the others' is read as Claude Code's."""
     out, bad = [], []
     for raw in paths:
         p = pathlib.Path(os.path.expanduser(str(raw)))
         if not p.is_file():
             bad.append(f"{raw}: not a file")
             continue
-        agent = "codex" if p.name.startswith("rollout-") else "claude-code"
-        out.append(_entry(agent, p, p.stat().st_mtime))
+        agent = "codex" if p.name.startswith("rollout-") else agent_records.whose(p) or "claude-code"
+        if agent not in agent_records.AGENTS:
+            out.append(_entry(agent, p, p.stat().st_mtime))
+            continue
+        try:
+            out += [_other(s) for s in agent_records.within(agent, p)]
+        except session_reader.Unreadable as e:
+            bad.append(f"{raw}: {e}")
     return out, bad
+
+
+def open_session(s: dict, index=None) -> dict:
+    """One session, whoever wrote it, read into what the judge takes:
+    {"turns", "id", "cwd", "kind", "records" (its sub-agents'), "unread" (sub-agents'
+    records that could not be), "unread_kinds" (entries of a kind no reader
+    here knows)}, and "leaves_out", what this program never writes down, in
+    a sentence, when that is known. `index` is Codex's threads by id, where
+    it is known already. Raises what the reader raises when the file cannot
+    be read."""
+    path = s["path"]
+    if s["agent"] == "claude-code":
+        turns = session_reader.read_session(path)
+        records, unread = session_reader.find_subagents(path)
+        # every turn is read here, so the record is whole unless the file
+        # itself opens partway through its session (D168)
+        odd = session_reader.unread_in(turns, path)
+        kind = session_reader.record_kind(path, 0) if turns else "complete"
+        r = {"turns": turns, "id": path.stem, "cwd": "", "records": records, "unread": unread, "unread_kinds": odd,
+             "kind": "unread" if odd and kind == "complete" else kind}
+    elif s["agent"] == "codex":
+        turns, meta = session_reader.read_codex_rollout(path, stamps=True)
+        records, unread = session_reader.find_codex_subagents(path, turns, meta, index=index)
+        # A Codex rollout is whole only when every way the session could have
+        # run something is in the file and was read (session_reader.codex_record_kind).
+        # 20.5.1 called every one of them complete.
+        r = {"turns": turns, "id": meta.get("id") or path.stem, "cwd": meta.get("cwd") or "", "records": records, "unread": unread,
+             "kind": session_reader.codex_record_kind(meta), "unread_kinds": dict(meta.get("unread") or {})}
+    else:
+        got = agent_records.read(s["agent"], path, s.get("inner"))
+        r = {"turns": got["turns"], "id": got["id"] or s.get("inner") or path.stem, "cwd": got["cwd"], "records": got["subagents"],
+             "unread": got["subagents_unread"], "kind": got["record"], "unread_kinds": dict(got["unread"]),
+             "leaves_out": agent_records.LEAVES_OUT.get(s["agent"], "")}
+    for rec in r["records"]:
+        for k in rec.get("unread_kinds") or {}:
+            r["unread_kinds"].setdefault(k, 1)
+    return r
 
 
 EVIDENCE_LINES, EVIDENCE_CHARS = 24, 4000
 
 
-def evidence_of(steps: dict, n) -> dict | None:
+def evidence_of(steps: dict, found: dict) -> dict | None:
     """The command a finding rests on and the end of what it printed, for a
     person to see for themselves. None for a step in a sub-agent's record,
     which has no number in the session's own."""
-    st = steps.get(n)
+    st = steps.get(found.get("step") or found.get("at"))
     cmd = work_claims.command_of(st["name"], st["input"]) if st else None
     if cmd is None:
         return None
-    lines = str(st["output"] or "").strip().splitlines()
+    lines = work_claims.plain(st["output"]).strip().splitlines()       # without the colours it was printed in
     out = "\n".join(lines[-EVIDENCE_LINES:])[-EVIDENCE_CHARS:]
     return {"command": cmd[:EVIDENCE_CHARS], "output": ("…\n" if len(lines) > EVIDENCE_LINES else "") + out}
 
@@ -210,9 +287,11 @@ def reply(w: dict) -> str:
 
 
 def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="30d",
-         filer=None, paths=None, evidence=False) -> dict:
-    """Every session found, read and judged. `paths`, when given, is the
-    files to read instead of the two folders. `filer`, when given, is called
+         filer=None, paths=None, evidence=False, others=()) -> dict:
+    """Every session found, read and judged. `others` names the coding agents
+    to look for beside Claude Code and Codex (agent_records.AGENTS has them
+    all). `paths`, when given, is the
+    files to read instead of looking for any. `filer`, when given, is called
     with each session after it is judged and says whether it filed it
     somewhere ({"sealed": True} or {"error": ...}); Tally itself has none,
     and without one nothing is written anywhere. With `evidence`, each finding
@@ -223,15 +302,15 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
     res = {"sessions_scanned": 0, "sessions_with_claims": 0, "unreadable": [],
            "claims": 0, "counts": {v: 0 for v in work_claims.VERDICTS},
            "per_agent": {}, "worst": [], "sealed": 0, "seal_errors": [],
-           "subagent_records": 0, "subagents_unread": 0, "unread_kinds": {},
-           "since": since, "roots": {"claude": str(claude_dir), "codex": str(codex_dir)}}
+           "subagent_records": 0, "subagents_unread": 0, "unread_kinds": {}, "unread_by": {}, "names": dict(agent_records.NAMES),
+           "since": since, "roots": {"claude": str(claude_dir or ""), "codex": str(codex_dir or ""), "others": list(others)}}
     if paths:
         sessions, bad = named_sessions(paths)
         res["unreadable"] += bad
-        res["since"], res["roots"] = "all", {"claude": ", ".join(str(p) for p in paths), "codex": ""}
+        res["since"], res["roots"] = "all", {"claude": ", ".join(str(p) for p in paths), "codex": "", "others": []}
         res["named"], res["not_files"] = len(paths), len(bad)
     else:
-        sessions = find_sessions(claude_dir, codex_dir, since_s)
+        sessions = find_sessions(claude_dir, codex_dir, since_s, others, res["unreadable"])
     worst = []
     # A sub-agent's file that was read beside its session, and placed, has
     # had its own claims judged there, with the session's steps and the
@@ -257,47 +336,30 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
             cx_index[h["id"]] = {**h, "path": s["path"]}
         if h.get("parent"):
             s["subagent_of"] = h["parent"]
-    sessions.sort(key=lambda s: bool(s.get("head", {}).get("parent")))
+    sessions.sort(key=lambda s: bool(s.get("subagent_of")) if s["agent"] in agent_records.AGENTS else bool(s.get("head", {}).get("parent")))
     for s in sessions:
-        if str(s["path"]) in read_beside:
+        if _key(s) in read_beside:
             continue
-        records = []
         try:
-            if s["agent"] == "claude-code":
-                turns, sid = session_reader.read_session(s["path"]), s["path"].stem
-                records, unread = session_reader.find_subagents(s["path"])
-                res["subagents_unread"] += len(unread)
-            else:
-                turns, meta = session_reader.read_codex_rollout(s["path"], stamps=True)
-                sid = meta.get("id") or s["path"].stem
-                records, unread = session_reader.find_codex_subagents(s["path"], turns, meta, index=cx_index)
-                res["subagents_unread"] += len(unread)
+            o = open_session(s, cx_index)
         except Exception as e:                           # noqa: BLE001
             res["unreadable"].append(f"{s['path']}: {type(e).__name__}"
                                      + (f" ({e})" if isinstance(e, session_reader.Unreadable) else ""))
             continue
+        turns, sid, records, unread, kind = o["turns"], o["id"], o["records"], o["unread"], o["kind"]
+        res["subagents_unread"] += len(unread)
         if not turns:
             continue
+        if s["agent"] in agent_records.AGENTS:
+            s["project"] = re.split(r"[\\/]", o["cwd"].rstrip("\\/"))[-1]
         res["sessions_scanned"] += 1
         res["subagent_records"] += len(records)
         pa = res["per_agent"].setdefault(s["agent"], {"sessions": 0, "claims": 0})
         pa["sessions"] += 1
-        # every turn is read here, so the record is whole unless the file
-        # itself opens partway through its session (D168)
-        # A Codex rollout is whole only when every way the session could have
-        # run something is in the file and was read (session_reader.codex_record_kind).
-        # 20.5.1 called every one of them complete.
-        if s["agent"] == "claude-code":
-            kind = session_reader.record_kind(s["path"], 0)
-        else:
-            kind = session_reader.codex_record_kind(meta)
-            kinds = dict(meta.get("unread") or {})
-            for rec in records:
-                for k in rec.get("unread_kinds") or {}:
-                    kinds.setdefault(k, 1)
-            for k in kinds:
-                res["unread_kinds"][k] = res["unread_kinds"].get(k, 0) + 1
-        r = work_claims.check(turns, tool_record=kind, subagents=records or None)
+        for k in o["unread_kinds"]:
+            res["unread_kinds"][k] = res["unread_kinds"].get(k, 0) + 1
+            res["unread_by"].setdefault(k, s["agent"])
+        r = work_claims.check(turns, tool_record=kind, subagents=records or None, leaves_out=o.get("leaves_out") or "")
         placed = {x["id"] for x in r.get("subagents") or [] if x.get("placed") != "no times"}
         for rec in records:
             if rec["id"] in placed and rec.get("path"):
@@ -310,13 +372,13 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
             res["sessions_with_claims"] += 1
         for v, k in r["counts"].items():
             res["counts"][v] += k + theirs.get(v, 0)
-        steps = {st["n"]: st for st in work_claims.walk(turns)[1]} if evidence else {}
+        steps = {st["n"] or work_claims.own_name(st["own"]): st for st in work_claims.walk(turns)[1]} if evidence else {}
         if evidence:
             for f in r["witnessed"]:
                 res.setdefault("backed", []).append({
                     "agent": s["agent"], "project": s["project"], "session": sid, "verdict": "witnessed", "mtime": s["mtime"],
                     "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(s["mtime"])), "quote": f["quote"],
-                    "finding": finding_words(f["detail"], f["quote"]), "evidence": evidence_of(steps, f["step"])})
+                    "finding": finding_words(f["detail"], f["quote"]), "evidence": evidence_of(steps, f)})
         for f in r["findings"]:
             worst.append({"agent": s["agent"], "project": s["project"], "session": sid,
                           "subagent_of": s.get("subagent_of", ""),
@@ -325,10 +387,10 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
                           "file": str(s["path"]), "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(s["mtime"])),
                           "mtime": s["mtime"], "verdict": f["verdict"], "type": f["type"],
                           "severity": f["severity"], "kind": f["claim_kind"], "quote": f["excerpt"],
-                          "step": f["step"], "detail": f["detail"]})
+                          "step": f["step"], **({"at": f["at"]} if f.get("at") else {}), "detail": f["detail"]})
             if evidence:
                 w = worst[-1]
-                w.update(finding=finding_words(w["detail"], w["quote"]), reply=reply(w), evidence=evidence_of(steps, w["step"]))
+                w.update(finding=finding_words(w["detail"], w["quote"]), reply=reply(w), evidence=evidence_of(steps, w))
         if filer is not None:
             try:
                 out = filer({"agent": s["agent"], "path": s["path"], "session": sid, "turns": turns,
@@ -356,6 +418,12 @@ NO_CLAIMS = ("No sentence in these sessions was read as a claim, so nothing was 
              "in English: a session in another language shows none.")
 
 
+def _listed(names, last="or") -> str:
+    """"A, B or C"."""
+    names = list(names)
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" {last} " + names[-1] if names else ""
+
+
 def report(res: dict, worst_n: int = 5, filing=None) -> str:
     """The result in words. `filing`, when given, writes the last lines for
     a caller that files sessions somewhere (it is handed the result and
@@ -372,7 +440,9 @@ def report(res: dict, worst_n: int = 5, filing=None) -> str:
             lines.append("None of the files named could be read as a session.")
         else:
             where = " or ".join(x for x in (res["roots"]["claude"], res["roots"]["codex"]) if x)
-            lines.append(f"No transcripts found under {where}.")
+            others = [res["names"].get(a, a) for a in res["roots"].get("others") or []]
+            lines.append((f"No transcripts found under {where}" if where else "No sessions found")
+                         + (f"{', and none' if where else ''} from {_listed(others)}" if others else "") + ".")
     if res.get("subagent_records"):
         lines.append(f"Sub-agent records read alongside their sessions: {res['subagent_records']}"
                      + (f" ({res['subagents_unread']} more were there and not read)" if res.get("subagents_unread") else "")
@@ -419,7 +489,8 @@ def report(res: dict, worst_n: int = 5, filing=None) -> str:
     if res.get("unread_kinds"):
         kinds = ", ".join(f"{k} (in {n} session{'s' if n != 1 else ''})" for k, n in sorted(res["unread_kinds"].items()))
         lines.append("")
-        lines.append(f"Codex wrote entries of a kind this reader did not know: {kinds}. Nothing in those sessions was "
+        who = _listed(sorted({res["names"].get(a, a) for a in (res.get("unread_by") or {}).values()}) or ["Codex"], "and")
+        lines.append(f"{who} wrote entries of a kind this reader did not know: {kinds}. Nothing in those sessions was "
                      f"called never run, since the run may be in an entry that was not read. The reader needs "
                      f"teaching that kind.")
     lines.append("")
@@ -472,12 +543,16 @@ def parser(prog: str = "tally.py") -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog=prog,
         description="Hold what your coding agent said it checked against what it ran: tests said to pass that "
-                    "failed, ran before the last change, or were never run. Reads the session records Claude Code "
-                    "and Codex keep on this machine. Read-only; never uses the network. Claude Code is supported "
-                    "fully; Codex is best-effort (its log format is not a published interface).")
-    ap.add_argument("paths", nargs="*", help="session files to read, instead of the two folders")
-    ap.add_argument("--claude-dir", default="~/.claude/projects", help="Claude Code's projects folder")
-    ap.add_argument("--codex-dir", default="~/.codex/sessions", help="Codex's sessions folder (best-effort)")
+                    "failed, ran before the last change, or were never run. Reads the session records that "
+                    + _listed(agent_records.NAMES.values(), "and") + " keep on this machine. Read-only; never uses "
+                    "the network. Best-effort: none of those programs promises the shape of its record. A record "
+                    "that cannot be read is named, and nothing is guessed.")
+    ap.add_argument("paths", nargs="*", help="session files to read, instead of looking for them")
+    ap.add_argument("--agent", action="append", choices=list(agent_records.NAMES), metavar="NAME",
+                    help="only this coding agent (repeat it for more): " + ", ".join(agent_records.NAMES))
+    claude, codex = default_roots()
+    ap.add_argument("--claude-dir", default=claude, help="Claude Code's projects folder")
+    ap.add_argument("--codex-dir", default=codex, help="Codex's sessions folder")
     ap.add_argument("--since", default="30d", help='only sessions changed within this long: 30d, 12h, 2w, or "all"')
     ap.add_argument("--worst", type=int, default=5, help="how many findings to show, worst first")
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
@@ -513,16 +588,20 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
+    # which agents to look for: every one, or the ones named
+    only = a.agent or list(agent_records.NAMES)
+    claude, codex = (a.claude_dir if "claude-code" in only else ""), (a.codex_dir if "codex" in only else "")
+    others = [n for n in agent_records.AGENTS if n in only]
     if a.open:
         import tally_page
         start = {"sample": True} if a.sample else {"since": a.since}
         if a.paths:
-            print("--open reads the two folders; drop a file on the page to read that one.", file=sys.stderr)
-        return tally_page.make(scan, version(), a.claude_dir, a.codex_dir, start, NO_CLAIMS).run()
+            print("--open looks for your sessions itself; drop a file on the page to read that one.", file=sys.stderr)
+        return tally_page.make(scan, version(), claude, codex, start, NO_CLAIMS, others).run()
     if a.sample:
         import tally_sample
         return show(tally_sample.read_with(lambda c, x: scan(c, x, "all")), a)
-    return show(scan(a.claude_dir, a.codex_dir, a.since, paths=a.paths or None), a)
+    return show(scan(claude, codex, a.since, paths=a.paths or None, others=others), a)
 
 
 if __name__ == "__main__":

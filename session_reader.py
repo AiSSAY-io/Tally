@@ -76,10 +76,23 @@ def _head_and_tail(s: str) -> str:
     return s[:half] + f"\n…[{len(s) - 2 * half} characters left out]…\n" + s[-half:]
 
 
-def _block(b):
+# What a message of Claude Code's is made of beside words and steps, and is no run of anything. A part that is not here may be
+# one, and a session that holds it is not called one that never ran something (unread_in, D236).
+_NO_RUN = {"thinking", "redacted_thinking", "image", "document", "search_result", "tool_reference", "container_upload", "compaction",
+           "web_search_tool_result", "web_fetch_tool_result", "tool_search_tool_result"}
+# And the kinds of line Claude Code writes beside its messages (2.1.x).
+_NOT_MESSAGES = {"system", "summary", "attachment", "progress", "mode", "permission-mode", "last-prompt", "queue-operation", "file-history-snapshot",
+                 "file-history-delta", "tools-used", "call-started", "cost-state", "atis-latch", "api-request", "api-request-route", "api-request-shape",
+                 "api-request-blob", "custom-title", "ai-title", "agent-name", "agent-color", "agent-setting", "tag", "pr-link", "worktree-state",
+                 "content-replacement", "task-summary"}
+
+
+def _block(b, whole=False):
     """One content block, kept in the shape the examination's adapter reads
     (tool_use / tool_result stay blocks); thinking is the model's scratch
-    and is left out; anything else becomes text."""
+    and is left out; anything else becomes text. For the claim check
+    (`whole`), what is neither words nor a step is not made into words the
+    model never said: it is left out, or named as something not read."""
     if not isinstance(b, dict):
         return {"type": "text", "text": str(b)[:MAX_BLOCK]}
     t = b.get("type")
@@ -95,6 +108,9 @@ def _block(b):
                 "content": _head_and_tail(str(c or "")), "is_error": bool(b.get("is_error"))}
     if t in ("thinking", "redacted_thinking", "image"):
         return None
+    if whole:
+        searched = t == "server_tool_use" and re.match(r"web_(?:search|fetch)$|tool_search", str(b.get("name")))
+        return None if t in _NO_RUN or searched else {"type": "unread", "kind": str(t)[:60]}
     return {"type": "text", "text": json.dumps(b, default=str)[:2000]}
 
 
@@ -111,7 +127,7 @@ def _turn(o, stamps=False):
     if isinstance(c, str):
         return {"role": role, "content": c[:MAX_BLOCK], **more} if c.strip() else None
     if isinstance(c, list):
-        blocks = [x for x in (_block(b) for b in c) if x]
+        blocks = [x for x in (_block(b, whole=stamps) for b in c) if x]
         return {"role": role, "content": blocks, **more} if blocks else None
     return None
 
@@ -134,9 +150,10 @@ def read_transcript(path, keep=MAX_TURNS, stamps=False, lane=None) -> list:
     guessed at. The newest `keep` turns, or all of them with keep=None.
 
     With stamps=True each turn also carries "ts", the time Claude Code wrote
-    on that line, as it is written there. The times are what lets a
-    sub-agent's record be laid beside this one (work_claims.py); they are
-    not part of what is hashed or sealed as the transcript.
+    on that line, as it is written there, and a part of a message that is
+    neither words nor a step is not made into words (_block). The times are
+    what lets a sub-agent's record be laid beside this one (work_claims.py);
+    they are not part of what is hashed or sealed as the transcript.
 
     lane="main" leaves out the lines Claude Code marked as a sub-agent's
     (`isSidechain`), which older versions wrote into the session's own file;
@@ -463,11 +480,13 @@ def find_subagents(path) -> tuple:
         before = [c for t, c in session_cwds if f["started"] is not None and t <= f["started"]]
         session_cwd = before[-1] if before else (session_cwds[0][1] if session_cwds else "")
         tu = f["meta"].get("toolUseId") or f["meta"].get("tool_use_id")
+        odd = unread_in(f["turns"])
         records.append({"id": f["id"], "tool_use_id": str(tu) if tu else None,
                         "agent_type": str(f["meta"].get("agentType") or "")[:80],
                         "turns": f["turns"], "where": f["where"],
                         "isolated": _own_copy(f["meta"], f["where"], session_cwd, made),
-                        "sha256": f["sha256"], "file": f["file"], "path": f["path"]})
+                        "sha256": f["sha256"], "file": f["file"], "path": f["path"],
+                        **({"record": "unread", "unread_kinds": odd} if odd else {})})
     return records, unread
 
 
@@ -500,6 +519,25 @@ def begins_midway(path) -> bool:
     except OSError:
         pass
     return False
+
+
+def unread_in(turns, path=None) -> dict:
+    """{kind: how many}: what a Claude Code transcript holds that this reader
+    does not know, where a run may be. Parts of its messages, always. Whole
+    lines of a new kind only when no step was read at all: a version that
+    writes its steps down another way looks like a session that had none."""
+    out, steps = {}, False
+    for t in turns:
+        for b in t["content"] if isinstance(t.get("content"), list) else ():
+            steps = steps or b.get("type") == "tool_use"
+            if b.get("type") == "unread":
+                out["part " + b["kind"]] = out.get("part " + b["kind"], 0) + 1
+    if path is not None and turns and not steps:
+        for o in _lines(path):
+            t = o.get("type")
+            if t not in ("user", "assistant") and t not in _NOT_MESSAGES and (t or "message" in o):
+                out["line " + str(t)[:60]] = out.get("line " + str(t)[:60], 0) + 1
+    return out
 
 
 def record_kind(path, turns_in_file: int) -> str:

@@ -1,0 +1,41 @@
+name: Tally
+description: Holds what a coding agent said it checked in this job against what its session ran.
+author: AiSSAY
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  fail-on:
+    description: 'The answers that fail the job: contradicted, never run, stale, unverifiable. "nothing" to only say what was found'
+    required: false
+    default: contradicted, never run
+  agent:
+    description: Only these coding agents (claude-code, codex, copilot, gemini and so on). Every one it knows, when empty
+    required: false
+    default: ""
+  sessions:
+    description: Session files to read, one pattern to a line, instead of the ones found on this machine
+    required: false
+    default: ""
+outputs:
+  findings:
+    description: '"true" when a claim was not backed'
+    value: ${{ steps.read.outputs.findings }}
+  claims:
+    description: How many claims were found
+    value: ${{ steps.read.outputs.claims }}
+  backed:
+    description: How many of them the record backs
+    value: ${{ steps.read.outputs.backed }}
+runs:
+  using: composite
+  steps:
+    - id: read
+      shell: bash
+      env:
+        TALLY: ${{ github.action_path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        AGENT: ${{ inputs.agent }}
+        SESSIONS: ${{ inputs.sessions }}
+      run: |
+        "$(command -v python3 || command -v python)" "$TALLY/tally_action.py"

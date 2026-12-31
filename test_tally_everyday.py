@@ -18,6 +18,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import threading
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -28,7 +29,7 @@ import tally_page                                               # noqa: E402
 import tally_sample                                             # noqa: E402
 import work_claims as W                                         # noqa: E402
 
-FLOOR = 152
+FLOOR = 156
 RAN, fails = [], []
 
 
@@ -214,7 +215,7 @@ check("  where it cannot tell, it does not say the claim is wrong",
 check("without being asked for it, the result carries none of this",
       {"reply", "evidence", "finding"} & set(tally_sample.read_with(lambda c, x: tally.scan(c, x, "all"))["worst"][0]), set())
 long = W.walk(sess(("pytest", "\n".join(f"line {i}" for i in range(500))), "x"))[1]
-ev = tally.evidence_of({s["n"]: s for s in long}, 1)
+ev = tally.evidence_of({s["n"]: s for s in long}, {"step": 1})
 check("a long output is shown by its end, and says that it is", (ev["output"].startswith("…\n"), ev["output"].endswith("line 499"),
       len(ev["output"].splitlines())), (True, True, tally.EVIDENCE_LINES + 1))
 
@@ -261,10 +262,13 @@ tmp = pathlib.Path(tempfile.mkdtemp(prefix="tally-live-"))
 
 def live(parts, said=None, how=None, flushed=True, **more):
     """What tally_live.py hands back for a session whose last words are the
-    last part."""
-    lines = [{"type": t["role"], "message": t} for t in sess(*parts)]
+    last part. Those are in the file (flushed), never get there (False), or
+    do so many seconds after it has been asked."""
+    lines = [json.dumps({"type": t["role"], "message": t}) + "\n" for t in sess(*parts)]
     f = tmp / f"s{len(RAN)}.jsonl"
-    f.write_text("\n".join(json.dumps(x) for x in (lines if flushed else lines[:-1])) + "\n", encoding="utf-8")
+    f.write_text("".join(lines if flushed is True else lines[:-1]), encoding="utf-8")
+    if flushed not in (True, False):
+        threading.Timer(flushed, lambda: f.open("a", encoding="utf-8").write(lines[-1])).start()
     rc, out, err = hook(json.dumps({"transcript_path": str(f), "hook_event_name": "Stop", "stop_hook_active": False,
                                     "last_assistant_message": said if said is not None else parts[-1], **more}), **(how or {}))
     if rc or err:
@@ -278,7 +282,8 @@ check("a claim the session contradicts is told to the person, in one line, with 
       got["systemMessage"].startswith('Tally: "All tests pass". Contradicted. The last test run, step 2 `pytest`, reported 1 failed')
       and "\n" not in got["systemMessage"])
 check("  and to nobody else, unless they asked for that", set(got), {"systemMessage"})
-check("it says the same when the last message is not in the file yet", live(LIE, flushed=False)["systemMessage"], got["systemMessage"])
+check("it says the same when the last message gets into the file a moment later", live(LIE, flushed=0.3)["systemMessage"], got["systemMessage"])
+check("  and nothing when it never does: a run may be missing from the file as well", live(LIE, flushed=False), {})
 check("nothing false, nothing said", live([E, ("pytest", PY), "All tests pass."]), {})
 check("  nor for what it cannot tell", live([E, ("./ci.sh", "fine"), "All tests pass."]), {})
 check("  nor for a turn that claims nothing", live([E, ("pytest", PF, True), "One test fails. I will look at it next."]), {})
@@ -287,9 +292,8 @@ check("a false claim from an earlier turn is not brought up again",
 check("one said again is about now: it is held to the run made since",
       live([E, ("pytest", PF, True), "All tests pass.", E, ("pytest", PY), "All tests pass."]), {})
 check("with no last message handed to it, it reads the last one in the file", live(LIE, said="")["systemMessage"], got["systemMessage"])
-check("  and that is the last thing the agent said, not what it did after", live([*LIE, ("ls", "a")], said="")["systemMessage"], got["systemMessage"])
-check("the claim is looked for among the agent's own words: the person's are not the agent's",
-      live([E, ("pytest", PF, True), "One test still fails."], said="Fixed it. All tests pass.").get("systemMessage", "").count("Contradicted."), 1)
+check("  and nothing where a step came after it: the last words are still to come", live([*LIE, ("ls", "a")], said=""), {})
+check("words it was handed that are not in the file are not held against the file", live([E, ("pytest", PF, True), "One test still fails."], said="Fixed it. All tests pass."), {})
 check("said twice in one message it is one line", live([E, ("pytest", PF, True), "All tests pass. Yes: all tests pass."])["systemMessage"].count("Tally: "), 1)
 many = live([E, "All tests pass. The build succeeds. Lint is clean. The type check passes. I pushed it to main."])["systemMessage"]
 check("more than three are three, and how many more", (many.count("Tally: \""), "Tally: and 2 more." in many), (3, True))
@@ -297,6 +301,24 @@ three = live([E, "All tests pass. The build succeeds. I pushed it to main."])["s
 check("  three are three, and no line about more", (three.count("Tally: \""), "more." in three), (3, False))
 two = live([E, "All tests pass. I pushed it to main."])["systemMessage"]
 check("two false claims are two lines", (two.count("Tally: "), two.count("Never run.")), (2, 2))
+# work handed on: the run is in a record of its own, beside the session's, and is looked for there before anything is said
+def handed(kid_ran, record=True):
+    f, at = tmp / f"h{len(RAN)}{record}.jsonl", lambda n: f"2026-12-31T10:00:{n:02}.000Z"
+    f.write_text("".join(json.dumps({"type": r, "timestamp": at(n), "message": {"role": r, "content": c}}) + "\n" for n, (r, c) in zip((0, 1, 20, 21), (
+        ("user", "fix it"), ("assistant", [{"type": "tool_use", "id": "k", "name": "Agent", "input": {"prompt": "run the tests", "subagent_type": "x"}}]),
+        ("user", [{"type": "tool_result", "tool_use_id": "k", "content": [{"type": "text", "text": "I ran them. 18 passed."}]}]), ("assistant", [{"type": "text", "text": "Fixed it. All tests pass."}])))), encoding="utf-8")
+    if record:
+        kid = f.with_suffix("") / "subagents"
+        kid.mkdir(parents=True)
+        (kid / "agent-k1.jsonl").write_text("".join(json.dumps({"type": t["role"], "timestamp": at(n), "message": t}) + "\n" for n, t in enumerate(sess(kid_ran, "Ran them."), 5)), encoding="utf-8")
+        (kid / "agent-k1.meta.json").write_text('{"toolUseId": "k", "agentType": "x"}', encoding="utf-8")
+    rc, out, err = hook(json.dumps({"transcript_path": str(f), "last_assistant_message": "Fixed it. All tests pass."}))
+    return json.loads(out)["systemMessage"].split(". ")[1:2] if out else (rc, err)
+
+
+check("tests a sub-agent ran, and that passed, back the claim: nothing is said", handed(("pytest", PY)), (0, ""))
+check("  where they failed, that is said", handed(("pytest", PF, True)), ["Contradicted"])
+check("  and where the sub-agent's record is gone it cannot tell, and says nothing", handed(None, record=False), (0, ""))
 for name, how in (("by the plugin's setting", {"CLAUDE_PLUGIN_OPTION_SEND_BACK": "true"}), ("by TALLY_LIVE", {"TALLY_LIVE": "send-back"})):
     b = live(LIE, how=how)
     check(f"sent back, {name}: the agent is asked to run it again", (b.get("decision"), "run it again" in b.get("reason", "")), ("block", True))
@@ -307,13 +329,13 @@ check("the setting left alone is off", tally_live.mode({"CLAUDE_PLUGIN_OPTION_SE
 for name, given in (("nothing", ""), ("not JSON", "{oops"), ("a list", "[1]"), ("a session that is not there", '{"transcript_path": "/no/such"}'),
                     ("a number for a path", '{"transcript_path": 5}')):
     check(f"handed {name}, it ends in silence and does not stop the turn", hook(given), (0, "", ""))
-_real, tally_live.found = tally_live.found, lambda payload: 1 / 0
+_real, tally_live.session_of = tally_live.session_of, lambda payload: 1 / 0
 try:
     check("something that goes wrong inside it does not stop the turn either", hook("{}"), (0, "", ""))
     rc, out, err = hook("{}", TALLY_LIVE_SHOW_ERRORS="1")
     check("  and with TALLY_LIVE_SHOW_ERRORS it says what", (rc, out, "ZeroDivisionError" in err), (0, "", True))
 finally:
-    tally_live.found = _real
+    tally_live.session_of = _real
 
 import shutil                                                   # noqa: E402
 shutil.rmtree(tmp, ignore_errors=True)

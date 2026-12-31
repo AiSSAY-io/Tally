@@ -1,0 +1,16 @@
+{
+  "name": "aissay-tally",
+  "version": "20.12.0",
+  "description": "What your coding agent said it checked, held against what it ran. This file is for the coding agents whose plugins are JavaScript: OpenCode, Kilo Code and Pi.",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "AiSSAY <hello@aissay.io> (https://aissay.io)",
+  "homepage": "https://aissay.io/tools.html#tally",
+  "repository": "github:AiSSAY-io/Tally",
+  "type": "module",
+  "main": "./integrations/opencode.js",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./integrations/pi.js"],
+    "skills": ["./skills"]
+  }
+}

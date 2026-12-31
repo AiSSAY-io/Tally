@@ -1,0 +1,60 @@
+# Each coding agent, run for real against a stand-in model (lab/README.md). No account and no key is used, and there is none here to use.
+name: agents
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
+  push:
+    branches: [candidate]
+permissions:
+  contents: read
+concurrency:
+  group: agents-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  agent:
+    name: ${{ matrix.agent }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [claude-code, codex, copilot, grok, gemini, qwen, opencode, kilo, cline, continue, crush, pi, droid, kimi]
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      AGENT_LAB: ${{ github.workspace }}/../lab
+      LATEST: ${{ github.event_name == 'schedule' && '--latest' || '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@v6
+        with: {node-version: "24"}
+      - name: What the made-up project is tested with
+        run: python -m pip install pytest
+      - name: Install it
+        run: python lab/lab.py install ${{ matrix.agent }} $LATEST
+      - name: Play the jobs
+        run: python lab/lab.py run ${{ matrix.agent }}
+      - name: What Tally makes of what it wrote
+        if: always()
+        run: python lab/lab.py judge ${{ matrix.agent }}
+      - name: This copy of Tally, wherever the read-me's line says GitHub
+        if: always()
+        run: |
+          git fetch origin "$(test "$GITHUB_REF_NAME" = main && echo gemini || echo candidate-gemini)":gemini || true
+          here="$(python -c 'import pathlib; print(pathlib.Path.cwd().as_uri())')"
+          for from in https://github.com/AiSSAY-io/Tally.git https://github.com/AiSSAY-io/Tally git@github.com:AiSSAY-io/Tally.git ssh://git@github.com/AiSSAY-io/Tally.git; do
+            git config --file "$RUNNER_TEMP/gitconfig" --add "url.$here.insteadOf" "$from"
+          done
+          git config --file "$RUNNER_TEMP/gitconfig" --add safe.directory "*"
+          git config --file "$RUNNER_TEMP/gitconfig" protocol.file.allow always
+      - name: Tally put into it, and the agent told
+        if: always()
+        env:
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig
+        run: python lab/lab.py live ${{ matrix.agent }}

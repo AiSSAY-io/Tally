@@ -9,7 +9,7 @@
     {
       "name": "tally",
       "source": "./",
-      "description": "What your coding agent said it checked, held against what it ran. For Claude Code and Codex."
+      "description": "What your coding agent said it checked, held against what it ran. For Claude Code, Codex, Copilot, Gemini CLI, OpenCode and ten more coding agents."
     }
   ]
 }

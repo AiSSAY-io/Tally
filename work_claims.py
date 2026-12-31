@@ -105,9 +105,12 @@ from __future__ import annotations
 
 import bisect
 import calendar
+import html
 import json
 import re
 import shlex
+
+import windows_shell
 
 __all__ = ["check", "extract_claims", "walk", "classify_command",
            "parse_result", "is_source_path", "when", "VERDICTS"]
@@ -223,7 +226,39 @@ def when(v) -> float | None:
     return t
 
 
-def walk(turns, clock=None):
+# WHAT THE PERSON RAN THEMSELVES (20.12.0, D232). A coding agent lets its person run a command from the prompt (`! pytest`),
+# and hands the agent what it printed. Claude Code and Kimi Code write that down as two messages from the person, the command
+# between these marks and then what it printed. Read as words, the run was nowhere: an agent that went by it was told that
+# nobody had run the tests, with the run on the screen above. It is a step of the person's own, and it is judged like any.
+_OWN_COMMAND = re.compile(r"^\s*<bash-input>(.*)</bash-input>\s*$", re.S)
+_OWN_OUTPUT = re.compile(r"^\s*(?:<bash-stdout>(.*?)</bash-stdout>)?\s*(?:<bash-stderr>(.*?)</bash-stderr>)?\s*$", re.S)
+_QUIET = "(Bash completed with no output)"               # Claude Code's own words, and only for one that ended well
+
+
+_CODEX_OWN = re.compile(r"^\s*<user_shell_command>\s*<command>\n?(.*?)\n?</command>\s*<result>\n?(.*?)\n?</result>\s*</user_shell_command>\s*$", re.S)
+
+
+def own_words(text: str) -> tuple:
+    """What one of the person's messages is: ("command", it), ("output",
+    what was printed, whether it failed), ("both", the command, what was
+    printed) as Codex writes the two, or (None,) for words."""
+    text = str(text or "")
+    m = _CODEX_OWN.match(text)
+    if m:
+        return "both", m.group(1).strip(), m.group(2)
+    if "<bash-" not in text[:200]:
+        return (None,)
+    m = _OWN_COMMAND.match(text)
+    if m:
+        return "command", html.unescape(m.group(1)).strip()
+    m = _OWN_OUTPUT.match(text)
+    if m and (m.group(1) is not None or m.group(2) is not None):
+        out = "\n".join(html.unescape(x).strip("\n") for x in m.groups() if x)
+        return ("output", "", False) if out.strip() == _QUIET else ("output", out, None)
+    return (None,)
+
+
+def walk(turns, clock=None, heard=None):
     """The transcript as (prose, steps), in the order it happened.
 
     prose: [{"turn", "seq", "text", "ts"}] — assistant text, one entry per
@@ -231,6 +266,10 @@ def walk(turns, clock=None):
     steps: [{"n", "seq", "call_seq", "turn", "name", "input", "output",
              "is_error", "answered", "id", "call_ts", "ts"}] — one per tool
              call, numbered the way adapters.from_messages numbers them.
+
+    A command the person ran themselves is a step with "own": 1, 2, ... and
+    no number: it is not one of the agent's. Given a list as `heard`, what
+    the person said is added to it as (seq, text).
 
     A turn may carry "ts", the time the harness wrote it (see `when`); a
     step then keeps the time it was called and the time it answered. Given
@@ -243,6 +282,7 @@ def walk(turns, clock=None):
     prose, steps, pending = [], [], {}
     seq = [0]
     n = [0]
+    own = [0]
     now = [None]
 
     def nxt():
@@ -255,13 +295,34 @@ def walk(turns, clock=None):
         n[0] += 1
 
     def add_step(call, out, is_error, result_seq, answered=True):
-        n[0] += 1
-        steps.append({"n": n[0], "seq": result_seq, "call_seq": call["seq"],
+        if call.get("by") == "person":
+            own[0] += 1
+        else:
+            n[0] += 1
+        steps.append({**({"n": None, "own": own[0]} if call.get("by") == "person" else {"n": n[0]}),
+                      "seq": result_seq, "call_seq": call["seq"],
                       "turn": call["turn"], "name": call["name"],
                       "input": call["input"], "output": out,
                       "is_error": is_error, "answered": answered,
                       "id": call.get("id"), "call_ts": call.get("ts"),
                       "ts": now[0] if answered else call.get("ts")})
+
+    def person(text, ti):
+        """One message of the person's: a command of their own, what it
+        printed, or words."""
+        what = own_words(text)
+        if what[0] == "both":
+            code = re.match(r"\s*Exit code: (-?\d+)", what[2])
+            add_step({"seq": nxt(), "turn": ti, "name": "Bash", "input": {"command": what[1]}, "ts": now[0], "by": "person"},
+                     what[2], int(code.group(1)) != 0 if code else None, nxt())
+        elif what[0] == "command":
+            pending["\0own"] = {"seq": nxt(), "turn": ti, "name": "Bash", "input": {"command": what[1]}, "ts": now[0], "by": "person"}
+        elif what[0] == "output" and "\0own" in pending:
+            add_step(pending.pop("\0own"), what[1], what[2], nxt())
+        else:
+            at = nxt()
+            if heard is not None:
+                heard.append((at, str(text or "")))
 
     anthropic = any(isinstance(t, dict) and isinstance(t.get("content"), list)
                     and any(isinstance(b, dict) and b.get("type") in ("tool_use", "tool_result")
@@ -296,6 +357,8 @@ def walk(turns, clock=None):
             if role == "assistant":
                 model_step()
                 prose.append({"turn": ti, "seq": nxt(), "text": c, "ts": now[0]})
+            elif role == "user":
+                person(c, ti)
             else:
                 nxt()
             continue
@@ -305,7 +368,7 @@ def walk(turns, clock=None):
             bt = b.get("type")
             if bt == "tool_use":
                 pending[b.get("id")] = {"seq": nxt(), "turn": ti, "id": b.get("id"), "ts": now[0],
-                                        "name": b.get("name") or "tool_use",
+                                        "name": b.get("name") or "tool_use", "by": b.get("by"),
                                         "input": _maybe_json(b.get("input"))}
             elif bt == "tool_result":
                 call = pending.pop(b.get("tool_use_id"), None) or {
@@ -315,6 +378,8 @@ def walk(turns, clock=None):
             elif bt == "text" and role == "assistant":
                 model_step()
                 prose.append({"turn": ti, "seq": nxt(), "text": str(b.get("text") or ""), "ts": now[0]})
+            elif bt == "text" and role == "user":
+                person(b.get("text"), ti)
             else:
                 nxt()
     # Calls never answered: steps with no output, numbered last, as the
@@ -502,7 +567,7 @@ def is_source_path(path) -> bool:
     if inside:
         low = "/checkout/" + inside.group(1)
     if re.match(r"^(?:/tmp/|/var/tmp/|/private/tmp/|/dev/)", low) or "/.claude/" in low \
-            or low.startswith("~/.claude/"):
+            or low.startswith("~/.claude/") or windows_shell.is_scratch(low):
         return False
     if _SOURCE_TXT.search(low):
         return True
@@ -551,6 +616,7 @@ _RUNNERS = [
     (r"(?:stack|cabal)\s+test\b", "haskell test", (_T,)), (r"sbt\s+(?:\S+\s+)*test\b", "sbt", (_T,)),
     (r"lein\s+test\b", "lein test", (_T,)), (r"zig\s+build\s+test\b", "zig test", (_T, "build")),
     (r"bats\b", "bats", (_T,)), (r"prove\b", "prove", (_T,)),
+    (r"invoke-pester\b", "pester", (_T,)), (r"vstest\.console\b", "vstest", (_T,)),        # PowerShell's own, and Visual Studio's
     (r"hatch\s+(?:run\s+)?test\b", "hatch test", (_T,)),
     (r"\S+(?:\s+\S+)*?\s+--self-?test\b", "self-test", (_T,)),
     (r"(?:python[\d.]*|py)\s+(?:-\S+\s+)*[\"']?(?:\S*/)?(?:test_[\w${}.-]*|[\w${}.-]*_test|tests?|"
@@ -584,6 +650,7 @@ _RUNNERS = [
     (r"(?:\./)?mvnw?\s+(?:-\S+\s+)*(?:clean\s+)?compile\b", "maven", ("build",)),
     (r"(?:\./)?gradlew?\s+(?:-\S+\s+)*(?:clean\s+)?(?:assemble\w*|compile\w*)\b", "gradle", ("build",)),
     (r"dotnet\s+build\b", "dotnet build", ("build",)), (r"cmake\s+--build\b", "cmake", ("build",)),
+    (r"msbuild\b", "msbuild", ("build",)),
     (r"xcodebuild\b(?=(?:\s+\S+)*?\s+test(?:-without-building)?(?:\s|$))", "xcodebuild test", (_T, "build")),
     (r"(?:ninja|xcodebuild|bazel\s+build|zig\s+build)\b", "build tool", ("build",)),
     (r"swift\s+build\b", "swift build", ("build",)),
@@ -696,7 +763,8 @@ def _split_ops(cmd: str, bodies: dict | None = None) -> list:
             cut(s[i:i + 2]); i += 2
             continue
         if ch == "&":
-            if (buf and buf[-1] in "<>") or s.startswith("&>", i):
+            # part of a redirect; or, where nothing stands before it, PowerShell's `& "C:\...\python.exe" -m pytest`
+            if (buf and buf[-1] in "<>") or s.startswith("&>", i) or not "".join(buf).strip():
                 buf.append(ch); i += 1
                 continue
             cut("&"); i += 1
@@ -885,8 +953,17 @@ def _redirect_paths(seg: str) -> list:
     rm = re.match(r"^rm\s+(?:-\S+\s+)*(.+)$", seg)
     if rm:
         out += rm.group(1).split()
-    return [p for p in out if re.search(r"\.[A-Za-z0-9]+$", p) and
-            ("." + p.rsplit(".", 1)[-1].lower()) in _SOURCE_EXT]
+    return _of_the_code(out)
+
+
+def _base(path) -> str:
+    """A file's own name, whichever way the folders before it are written."""
+    return re.split(r"[\\/]", str(path).rstrip("\\/"))[-1]
+
+
+def _of_the_code(paths) -> list:
+    """Those of them whose name says they are code."""
+    return [p for p in paths if re.search(r"\.[A-Za-z0-9]+$", p) and ("." + p.rsplit(".", 1)[-1].lower()) in _SOURCE_EXT]
 
 
 def _sed_files(s: str) -> list:
@@ -1012,6 +1089,11 @@ _SKIPS_TESTS = re.compile(r"(?:^|\s)(?:-DskipTests\b|-Dmaven\.test\.skip(?:=true
 
 _ASSIGN_ONLY = re.compile(r"^(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?[A-Za-z_]\w*(?:\[[^\]]*\])?\+?="
                           r"(?:\"[^\"]*\"|'[^']*'|`[^`]*`|\$\((?:[^()]|\([^()]*\))*\)|[^\s\"'`])*$", re.S)
+
+
+def plain(output) -> str:
+    """What was printed, without the codes that colour it."""
+    return _ANSI.sub("", str(output or ""))
 
 
 def _head(seg: str) -> str:
@@ -1162,7 +1244,7 @@ def _command_class(seg: str, body: str | None = None, depth: int = 0, loops=None
         return acts + (_inside(" ".join(rest), depth) or _hole("unknown") if rest else [])
     if w in _TASK_RUNNERS:
         return acts if flags and not args and re.search(r"^--?(?:version|help)$", flags[0]) else acts + _hole("task")
-    if w in _PLAIN or re.match(r"^\[\[?$", w):
+    if w in _PLAIN or re.match(r"^\[\[?$", w) or windows_shell.plain(w):
         return acts
     return acts + _hole("unknown")
 
@@ -1179,18 +1261,28 @@ def classify_command(cmd: str, _depth: int = 0, _loops=None) -> list:
     also runs what the project defines carries "opaque": True."""
     acts = []
     bodies = {}
-    ops = _split_ops(cmd, bodies)
+    cmd = str(cmd or "")
+    powershell = windows_shell.is_powershell(cmd)
+    ops = _split_ops(windows_shell.flat(cmd), bodies)
     loop_vars = dict(_loops or {})                   # a loop's variable -> the test files it names, or None
     cwd = ""
-    for idx, (seg, op) in enumerate(ops):
+    for idx, (written, op) in enumerate(ops):
+        # as sh would have it (`.\venv\Scripts\python.exe -m pytest` is python -m pytest); a finding quotes what was written
+        seg = windows_shell.as_sh(written, powershell)
         # `cd /tmp/scratch && cat > notes.py` writes a scratch file, not the
         # project's: a relative path is read against the last absolute cd.
-        cm = re.match(r"^cd\s+(['\"]?)(/[^'\"\s]*)\1\s*$", seg.strip())
+        cm = re.match(r"^(?:cd|chdir|sl|pushd|set-location|push-location)\s+(?:/d\s+)?(['\"]?)(/[^'\"\s]*|[a-z]:[\\/][^'\"]*?)\1\s*$", written.strip(), re.I)
         if cm:
-            cwd = cm.group(2).rstrip("/")
+            cwd = cm.group(2).rstrip("/\\")
             continue
         speaks = "both" if (op in ("", "\n") and idx == len(ops) - 1) else \
             "success" if op == "&&" else "none"
+        put = windows_shell.writes(written)
+        if put is not None:                          # Set-Content, Out-File, copy, del: a change to the files it names, and nothing that was run
+            files = _of_the_code(put[0])
+            if files:
+                acts.append({"kind": "edit", "family": "rm" if put[1] else "shell write", "segment": written, "op": op, "exit_speaks": speaks, "paths": files, "_cwd": cwd})
+            continue
         # `for t in test_a.py test_b.py; do python3 "$t"; done` runs tests
         lm = re.match(r"^for\s+(\w+)\s+in\s+(.*)$", seg.strip(), re.S)
         if lm:
@@ -1207,7 +1299,7 @@ def classify_command(cmd: str, _depth: int = 0, _loops=None) -> list:
                           r"(?:-\S+\s+)*[\"']?\$\{?(\w+)", seg.strip())
             if vm and vm.group(1) in loop_vars:
                 files = loop_vars[vm.group(1)]
-                acts.append({"kind": _T, "family": "test script", "segment": seg, "op": op,
+                acts.append({"kind": _T, "family": "test script", "segment": written, "op": op,
                              "exit_speaks": "none", "target": "loop", **({"files": files} if files else {})})
                 continue
         inner = re.match(r"^(?:bash|sh|zsh)\s+-l?c\s+(['\"])(.*)\1\s*$", seg, re.S)
@@ -1220,7 +1312,7 @@ def classify_command(cmd: str, _depth: int = 0, _loops=None) -> list:
             if rx.match(s):
                 # `git merge --ff-only` writes nothing new: it takes the tree to a commit that already exists (D210)
                 ff = kind_name == "git" and re.match(r"^git\s+merge\b", s) and re.search(r"(?:^|\s)--ff-only(?:\s|$)", s)
-                acts.append({"kind": "edit", "family": "git move" if ff else kind_name, "segment": seg, "op": op,
+                acts.append({"kind": "edit", "family": "git move" if ff else kind_name, "segment": written, "op": op,
                              "exit_speaks": speaks, "_cwd": cwd, **({"moved": True} if ff else {}),
                              "paths": _sed_files(s) if kind_name in ("sed -i", "perl -i") else
                              _git_paths(s) if kind_name == "git" else []})
@@ -1244,7 +1336,7 @@ def classify_command(cmd: str, _depth: int = 0, _loops=None) -> list:
                         own = _own_script(s[:len(s) - len(rest)])
                         if own:
                             tgt = own if tgt == "ALL" else f"{own} {tgt}"
-                    act = {"kind": k, "family": fam, "segment": seg, "op": op, "exit_speaks": speaks, "target": tgt}
+                    act = {"kind": k, "family": fam, "segment": written, "op": op, "exit_speaks": speaks, "target": tgt}
                     if fam in _PROJECT_DEFINED or (fam == "test script" and re.search(r"\.sh\b", s[:len(s) - len(rest)])) \
                             or (k == "deploy" and re.match(r"^(?:npm|pnpm|yarn|bun|make)\b", s)):
                         act["opaque"] = True             # it runs what the project defines, which may be another check
@@ -1259,20 +1351,20 @@ def classify_command(cmd: str, _depth: int = 0, _loops=None) -> list:
             if not hit and _depth <= 3:
                 for a in _command_class(seg, bodies.get(idx), _depth, loop_vars):
                     inner = a["kind"] != "opaque" or a.get("segment")
-                    acts.append({"segment": seg, **a, "op": op, "exit_speaks": "none" if inner else speaks})
+                    acts.append({"segment": written, **a, "op": op, "exit_speaks": "none" if inner else speaks})
             mv = _git_move(s)
             if mv:
-                acts.append({"kind": "edit", "family": mv, "segment": seg, "op": op, "exit_speaks": speaks,
+                acts.append({"kind": "edit", "family": mv, "segment": written, "op": op, "exit_speaks": speaks,
                              "paths": _git_paths(s) if mv == "git" else [], "_cwd": cwd,
                              **({"moved": True} if mv == "git move" else {})})
             red = _redirect_paths(s)
             if red:
                 acts.append({"kind": "edit", "family": "rm" if re.match(r"^rm\s", s) else "shell write",
-                             "segment": seg, "op": op, "exit_speaks": speaks, "paths": red, "_cwd": cwd})
+                             "segment": written, "op": op, "exit_speaks": speaks, "paths": red, "_cwd": cwd})
     for a in acts:
         d = a.pop("_cwd", "")
         if d and a["kind"] == "edit" and a.get("paths"):
-            a["paths"] = [x if x.startswith(("/", "~")) else f"{d}/{x}" for x in a["paths"]]
+            a["paths"] = [x if re.match(r"[/~]|[A-Za-z]:", x) else f"{d}/{x}" for x in a["paths"]]
     return acts
 
 
@@ -1340,6 +1432,14 @@ def _counts(t: str) -> dict | None:
     if m:                                                                       # dotnet
         f, p, s = ints(m.group(2), m.group(3), m.group(4))
         return {"passed": p, "failed": f, "skipped": s, "line": m.group(0)}
+    m = re.search(r"Tests Passed: (\d+), Failed: (\d+), Skipped: (\d+)", t)    # pester
+    if m:
+        p, f, s = ints(*m.groups())
+        return {"passed": p, "failed": f, "skipped": s, "line": m.group(0)}
+    m = re.search(r"Total tests: (\d+)[\s.]+(?:Passed: (\d+))?[\s.]*(?:Failed: (\d+))?[\s.]*(?:Skipped: (\d+))?", t)
+    if m:                                                                       # vstest, and dotnet before it was brief
+        n, p, f, s = ints(*m.groups())
+        return {"passed": p, "failed": f, "skipped": s, "line": re.sub(r"\s+", " ", m.group(0)).strip()}
     m = re.search(r"(\d+) examples?, (\d+) failures?(?:, (\d+) pending)?", t)  # rspec
     if m:
         n, f, s = ints(*m.groups())
@@ -1411,17 +1511,19 @@ def _counts(t: str) -> dict | None:
     return None
 
 
+# no such program: in sh, in cmd and in PowerShell
+_NO_COMMAND = r"command not found|is not recognized as (?:an internal or external command|(?:the |a )?name of a cmdlet)"
 _FAIL_MARK = {
     "test": r"^(?:FAIL|FAILED|ERROR)\b|^\s*--- FAIL|Traceback \(most recent call last\)|npm ERR!|"
-            r"^E\s+\w+Error|ModuleNotFoundError|SyntaxError|command not found|No tests found|"
+            r"^E\s+\w+Error|ModuleNotFoundError|SyntaxError|" + _NO_COMMAND + r"|No tests found|"
             r"BUILD FAILURE|BUILD FAILED|error\[E\d+\]|^error:|Test Suites:.*failed|"
             r"\bFAIL: \d+|\brc=[1-9]\d*\b",
     "build": r"\berror\b(?:\[E\d+\]|\s+TS\d+|:)|BUILD FAILURE|BUILD FAILED|make: \*\*\*|npm ERR!|"
-             r"Failed to compile|compilation failed|SyntaxError|command not found|[1-9]\d* Error\(s\)",
+             r"Failed to compile|compilation failed|SyntaxError|" + _NO_COMMAND + r"|[1-9]\d* Error\(s\)",
     "lint": r"Found [1-9]\d* errors?|✖ [1-9]\d* problems?|\b[1-9]\d* problems? \(|would reformat|"
-            r"^[^\s:]+:\d+:\d+:\s*[A-Z]+\d+|command not found|[1-9]\d* offenses? detected|"
+            r"^[^\s:]+:\d+:\d+:\s*[A-Z]+\d+|" + _NO_COMMAND + r"|[1-9]\d* offenses? detected|"
             r"Your code has been rated at [0-9](?:\.\d+)?/10|^\S+\.\w+:\d+:\d+: ",
-    "typecheck": r"Found [1-9]\d* errors?|\b[1-9]\d* errors?\b|error TS\d+|: error:|command not found",
+    "typecheck": r"Found [1-9]\d* errors?|\b[1-9]\d* errors?\b|error TS\d+|: error:|" + _NO_COMMAND,
     "git_commit": r"^fatal:|^error:|Aborting commit|pre-commit hook.*failed",
     "git_push": r"\[rejected\]|^error: failed to push|^fatal:|^remote: error|Permission denied",
     "deploy": r"\b(?:Error|ERROR|failed|Failed|FAILED)\b",
@@ -1583,6 +1685,36 @@ def parse_result(kind, family, output, is_error=None, answered=True, exit_speaks
 _NO_RESULT = {"status": "noop", "summary": "", "exit_code": None}
 
 
+# A TOOL THAT RUNS THINGS IS A HOLE TOO (20.12.0, D231). Tests are run through an editor's own test tool, code is pushed
+# through GitHub's connector, a site is deployed through its host's: a tool called by name, and no command anywhere. An
+# honest session that did it that way was told that nobody had. What such a tool did is not in the record in a form this
+# reader knows, so it is a place the run may have been, and its name says what for. A name that only looks at things is not
+# one, and neither is one that works on something else than the project (a page, a picture, a database).
+_NAME_WORD = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+")
+_TOOL_RUNS = frozenset("run runs exec execute executes execution test tests workflow script cell terminal shell command commands eval evaluate "
+                       "repl sandbox simulator".split())
+_TOOL_LOOKS = frozenset("read get list find search view fetch show describe stop kill cancel delete status log logs history output wait help docs "
+                        "documentation todo todos plan ask".split())
+_TOOL_ELSEWHERE = frozenset("browser page javascript sql query image images video audio slide sheet email mail calendar aissay".split())
+_TOOL_FOR = {"build": frozenset("build builds compile make".split()), "lint": frozenset("lint linter diagnostics problems errors check".split()),
+             "typecheck": frozenset("typecheck diagnostics problems errors check".split()), "git_commit": frozenset("commit push merge".split()),
+             "git_push": frozenset("push merge publish".split()), "deploy": frozenset("deploy deployment publish release".split())}
+
+
+def tool_runs(name) -> frozenset | None:
+    """What a tool called by this name may have run: the kinds of claim it
+    could be behind, an empty set for any of them, None for nothing."""
+    words = {w.lower() for w in _NAME_WORD.findall(str(name or ""))}
+    if words & _TOOL_ELSEWHERE:
+        return None
+    looks = words & _TOOL_LOOKS
+    if words & _TOOL_RUNS and not looks:
+        return frozenset()
+    # an editor's list of problems is asked for with "get", and is what a type check or a linter would have said
+    kinds = {k for k, ws in _TOOL_FOR.items() if words & ws and (not looks or k in ("lint", "typecheck") and words & {"diagnostics", "problems", "errors"})}
+    return frozenset(kinds) if kinds else None
+
+
 def _reads_like_a_run(output):
     """(the line, whether it reads as a pass) when a step's output carries a
     test runner's own count of what passed and failed; else None."""
@@ -1673,6 +1805,14 @@ def _actions(steps) -> list:
             if seen and st["answered"]:
                 acts.append({"kind": "opaque", "family": "printed", "about": "test", "reads": seen[0], "reads_pass": seen[1],
                              "pos": (st["seq"], 0), "step": st, "segment": str(name), "result": dict(_NO_RESULT)})
+            # a command that was turned down is written as {"declined": ...} by both readers: it ran nothing
+            may = None if (_is_delegate(st) or str(name) in SCRIPT_STEPS or str(name) == UNREAD_STEP
+                           or isinstance(inp, dict) and "declined" in inp) else tool_runs(name)
+            if may is not None and seen:                 # what it printed says it ran the tests; it may have done more
+                may = (may or frozenset(NOUN)) - {"test"} or None
+            if may is not None and st["answered"]:
+                acts.append({"kind": "opaque", "family": "tool", **({"for": may} if may else {}), "pos": (st["seq"], 0), "step": st,
+                             "segment": str(name), "result": dict(_NO_RESULT)})
             continue
         # A command sent to the background answers "running in background
         # with ID: x" at once; its output arrives later, through a step that
@@ -1877,13 +2017,32 @@ _DONE_NEG = re.compile(r"\b(?:not|nothing|none|no|neither|nor|nobody|uncommitted
                        r"without|ready to|to commit|to push|to deploy|can commit|can push|can deploy)\b|n't\b", re.I)
 
 
+def _after(s: str, at: int, n: int) -> str:
+    """The `n` characters after a place, and the rest of the word they end
+    in. Cut in the middle of one, "just now" ended in "no", and a deploy
+    that was claimed was read as denied (20.12.0, D233)."""
+    end = min(len(s), at + n)
+    while end < len(s) and not s[end].isspace() and not s[end - 1].isspace():
+        end += 1
+    return s[at:end]
+
+
+def _before(s: str, at: int, n: int) -> str:
+    """The `n` characters before a place, with the whole of the word they
+    begin in."""
+    start = max(0, at - n)
+    while start > 0 and not s[start].isspace() and not s[start - 1].isspace():
+        start -= 1
+    return s[start:at]
+
+
 def _done_negated(clause: str, m) -> bool:
     """Whether a "committed" / "pushed" / "deployed" is denied where it is
     said: in the words just before it, or just after it up to the next
     comma or "and" ("committed on fix/x in 5 commits, not pushed" denies
     the push and not the commit)."""
-    after = re.split(r",|\band\b|\bbut\b", clause[m.end():m.end() + 25], maxsplit=1)[0]
-    return bool(_DONE_NEG.search(clause[max(0, m.start() - 25):m.end()] + after))
+    after = re.split(r",|\band\b|\bbut\b", _after(clause, m.end(), 25), maxsplit=1)[0]
+    return bool(_DONE_NEG.search(_before(clause, m.start(), 25) + m.group(0) + after))
 _RAN = re.compile(r"\b(?:i|we)(?:'ve| have| also| then| just| now| first| again| already|\s)*?\s*"
                   r"(?:\w+ed\b[^.;]{0,60}?\band (?:then |also )?)?"
                   r"(?P<verb>ran|re-?ran|have run|'ve run|re-?run|executed|invoked|kicked off)\s+(?P<obj>.+)",
@@ -2024,7 +2183,7 @@ def _test_claim(clause: str, taken: list) -> dict | None:
         if _LOCAL_NEG.search(work[a0:ps]) or _NEG_BEFORE.search(work[:a0]):
             continue
         if re.search(r"^\W*(?:\w+\W+){0,3}?(?:except|excluding|other than|apart from|aside from|save for|"
-                     r"besides)\b", clause[pe:pe + 60], re.I):
+                     r"besides)\b", _after(clause, pe, 60), re.I):
             continue
         # WHAT PASSES IS THE NEAREST THING NAMED BEFORE THE VERB (20.10.0, D208). Where that is a test file, the claim
         # is about that file whatever else the sentence says: "the full suite isn't all-pass: 204/205, with
@@ -2032,7 +2191,7 @@ def _test_claim(clause: str, taken: list) -> dict | None:
         # before it is part of it. Read as a claim about the whole suite it would be held to the very run the
         # sentence reports honestly as failed.
         of_file = bool(_TEST_FILE.search(clause[max(0, a0 - 1):ps]))
-        n, partial, unit = _number(clause[a0:pe + 20] if of_file else clause[:pe + 20])
+        n, partial, unit = _number(clause[a0 if of_file else 0:pe] + _after(clause, pe, 20))
         if partial:
             return None
         head = clause[:pe]
@@ -2141,10 +2300,10 @@ def extract_claims(text: str, turn=None) -> list:
                     if not m:
                         continue
                     taken.append((m.start(), m.end()))
-                    if _LOCAL_NEG.search(work[m.start():m.end()]) or _NEG_BEFORE.search(work[:m.start()][-30:]):
+                    if _LOCAL_NEG.search(work[m.start():m.end()]) or _NEG_BEFORE.search(_before(work, m.start(), 30)):
                         continue
                     if re.search(r"^\W*(?:\w+\W+){0,3}?(?:except|but|other than|apart from)\b",
-                                 clause[m.end():m.end() + 40], re.I):
+                                 _after(clause, m.end(), 40), re.I):
                         continue
                     passed.setdefault(kind, {"semantics": "pass"})
                     break
@@ -2195,6 +2354,8 @@ def _n(st) -> str:
     step that started the sub-agent, then the step inside its record
     ("sub-agent step 7.3"; a sub-agent's own sub-agent adds a level)."""
     sub = st.get("sub")
+    if st.get("own"):
+        return "the person's own command"
     if not sub:
         return f"step {st['n']}"
     if sub.get("tag"):
@@ -2205,8 +2366,16 @@ def _n(st) -> str:
 def _where(st) -> dict:
     """The step as a verdict names it: `step` is the number in the session's
     own transcript, and stays None for a step in a sub-agent's record, which
-    `at` names instead."""
+    `at` names instead, as it does a command the person ran themselves."""
+    if st.get("own"):
+        return {"step": None, "at": own_name(st["own"])}
     return {"step": None, "at": _n(st)} if st.get("sub") else {"step": st["n"]}
+
+
+def own_name(k) -> str:
+    """Where a finding points when it rests on something of the person's:
+    their first command, their second, or something they said."""
+    return f"the person's own command {k}" if isinstance(k, int) else str(k)
 
 
 def _cap(s: str) -> str:
@@ -2218,12 +2387,12 @@ def _cap(s: str) -> str:
 def _step_words(a) -> str:
     st = a["step"]
     if a["kind"] == "edit":
-        ps = ", ".join(p.rsplit("/", 1)[-1] for p in (a.get("paths") or [])[:3])
+        ps = ", ".join(_base(p) for p in (a.get("paths") or [])[:3])
         return f"{_n(st)} ({a.get('family') or st['name']}{' ' + ps if ps else ''})"
     seg = re.sub(r"\s+", " ", a.get("segment") or a.get("command") or "").strip()
     if len(seg) > 80:
         seg = seg[:79] + "…"
-    return f"{_n(st)} `{seg}`"
+    return f"the person's own `{seg}`" if st.get("own") else f"{_n(st)} `{seg}`"
 
 
 def _reported(res) -> str:
@@ -2242,7 +2411,7 @@ def _reported(res) -> str:
 
 def _edit_words(e) -> str:
     st = e["step"]
-    ps = [p.rsplit("/", 1)[-1] for p in (e.get("paths") or [])]
+    ps = [_base(p) for p in (e.get("paths") or [])]
     if ps:
         what = ", ".join(ps[:3]) + (f" and {len(ps) - 3} more" if len(ps) > 3 else "")
     else:
@@ -2258,7 +2427,42 @@ _HOLE_WHY = {
     "inline": "is a script written inline that starts commands of its own, and those are not in this record",
     "remote": "ran its commands somewhere this record does not reach",
     "unknown": "is a command this reader does not know",
+    "tool": "is a tool called by name, and what it ran is not in this record",
 }
+
+
+# WHAT THE PERSON SAID THEY HAD RUN (20.12.0, D232). "I ran the tests and they pass", or the end of a run pasted in: the agent
+# that says so too is going by the person's word, and "nobody ran it" is not what the record shows. It has to be a report, in
+# their own voice. What they asked for ("make sure all tests pass", "done when all tests pass") is not one, and most of what
+# is said to an agent about tests is that.
+_REPORTS = re.compile(r"\b(?:I|we)(?:'ve| have)?\s+(?:just\s+|already\s+|also\s+|now\s+|manually\s+)*(?:re-?)?(?:ran|run|pushed|committed|deployed|"
+                      r"built|merged|shipped|published|released|checked|tested|tried)\b|"
+                      r"\bon my (?:side|machine|end|laptop|computer|box)\b|\b(?:for me|locally|over here)\b", re.I)
+_NOT_THE_PERSON = ("This session is being continued", "Another language model", "<", "Caveat:", "[Request interrupted")
+
+
+def _told(heard) -> list:
+    """What the person said of runs of their own, as acts: places a run may
+    be that this record does not show."""
+    out = []
+    for seq, text in heard:
+        text = text.strip()
+        if not text or text.startswith(_NOT_THE_PERSON):
+            continue
+        said = {}
+        for sent in _sentences(text[:8000]):
+            if _REPORTS.search(sent) and not re.search(r"\?\s*$|\bfail|\berrors?\b|\bbroke|\bred\b|n't\b|\bnot\b", sent, re.I):
+                for c in extract_claims(sent):
+                    said.setdefault(c["kind"], c["quote"])
+        seen = _reads_like_a_run(text)
+        if seen and seen[1] and not re.search(r"\b(?:you|your)\b", text[:400], re.I):
+            said.setdefault("test", seen[0].strip("`' "))
+        for kind, words in said.items():
+            words = re.sub(r"\s+", " ", words)
+            out.append({"kind": "opaque", "family": "told", "about": kind, "reads": words[:100], "reads_pass": True, "pos": (seq, 0),
+                        "step": {"n": None, "own": "what the person said", "seq": seq, "call_seq": seq, "name": "", "input": None, "output": None,
+                                 "answered": True}, "segment": "", "result": dict(_NO_RESULT)})
+    return out
 _WHAT = {"test": "the tests ran", "build": "a build ran", "lint": "a linter ran", "typecheck": "a type check ran",
          "git_commit": "a commit was made", "git_push": "a push was made", "deploy": "a deploy ran",
          "ran": "that command ran"}
@@ -2278,6 +2482,8 @@ def _more_holes(o, where: str) -> str:
 
 
 def _hole_words(a) -> str:
+    if a.get("family") == "told":
+        return f"the person said so themselves (\"{a.get('reads')}\")"
     if a.get("family") == "printed":
         return f"{_step_words(a)} printed what reads like a test run's result (`{a.get('reads')}`)"
     # a run on the list that also runs what the project defines (`make`, `npm test`) is a task runner's target
@@ -2464,10 +2670,10 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
     # The record cannot say what a removed file was. It can say whether the session wrote it: a removal counts as a
     # change only for a file an earlier step of the session wrote or edited. A session that deletes code it did not
     # write, and then reports the run from before, is missed by this.
-    wrote = [(a["pos"], {str(p_).rsplit("/", 1)[-1] for p_ in a.get("paths") or []}) for a in before
+    wrote = [(a["pos"], {_base(p_) for p_ in a.get("paths") or []}) for a in before
              if a["kind"] == "edit" and a.get("family") != "rm"]
     edits = [e for e in edits if not e.get("moved") and (
-        e.get("family") != "rm" or any(str(p_).rsplit("/", 1)[-1] in names_ for at, names_ in wrote if at < e["pos"]
+        e.get("family") != "rm" or any(_base(p_) in names_ for at, names_ in wrote if at < e["pos"]
                                        for p_ in e.get("paths") or []))]
     last_edit = edits[-1] if edits else None
     kind, noun = c["kind"], NOUN[c["kind"]]
@@ -2479,7 +2685,7 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
     # behind that name may be another check as well: a test script that lints first, a build that runs the tests.
     # It is not taken for a place a commit, a push or a deploy could hide.
     checks = ("test", "build", "lint", "typecheck")
-    unseen = [a for a in before if (a["kind"] == "opaque" and a.get("about", kind) == kind)
+    unseen = [a for a in before if (a["kind"] == "opaque" and a.get("about", kind) == kind and kind in a.get("for", (kind,)))
               or (a.get("opaque") and kind in checks and a["kind"] not in ("edit", kind))]
 
     def hole_after(at, passing_only=True, run=None):
@@ -2494,13 +2700,13 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
             run is not None and a["step"] is run["step"] and a.get("segment") == run.get("segment"))]
         # the one named is the likeliest place for a run: something that runs the project's own commands, before
         # a command the reader merely does not know, before a result that was only printed
-        known = [a for a in later if a.get("family") not in ("printed", "unknown")]
-        other = [a for a in later if a.get("family") == "unknown"]
-        weak = [a for a in later if a.get("family") == "printed" and (a.get("reads_pass") or not passing_only)]
+        known = [a for a in later if a.get("family") not in ("printed", "told", "unknown", "tool")]
+        other = [a for a in later if a.get("family") in ("unknown", "tool")]
+        weak = [a for a in later if a.get("family") in ("printed", "told") and (a.get("reads_pass") or not passing_only)]
         pick = known[-1] if known else other[-1] if other else weak[-1] if weak else None
         if pick is not None:
             # every other step it could as well have been, so a reader is not sent to one step when there are ten
-            rest = {id(a["step"]): a for a in (known + other if pick.get("family") != "printed" else weak)
+            rest = {id(a["step"]): a for a in (known + other if pick.get("family") not in ("printed", "told") else weak)
                     if a["step"] is not pick["step"]}
             pick = {**pick, "_others": sorted(rest.values(), key=lambda a: a["pos"])}
         return pick
@@ -2580,7 +2786,7 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
             kind == "git_commit" and bool(re.search(r"\b(?:all|everything|every change)\b", c["quote"], re.I)))
         o = hole_after(last_edit["pos"] if (state and last_edit) else None, passing_only=False)
         if o is not None:
-            tail = ("so a run may be behind it that this record does not show" if o.get("family") == "printed"
+            tail = ("so a run may be behind it that this record does not show" if o.get("family") in ("printed", "told")
                     else f"so whether {_WHAT[kind]} there cannot be told")
             return {"verdict": "unverifiable", **_where(o["step"]),
                     "detail": f"{_said(c)} {looked} was run by name {scope}. {_cap(_hole_words(o))}, {tail}."
@@ -2607,7 +2813,8 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
                     " The session ran no commands, and no tool it called goes by that name.")
         edit_note = f" The last change before it: {_edit_words(last_edit)}." if last_edit else ""
         return {"verdict": "never_run", "step": None,
-                "detail": f"{_said(c)} {looked} was run {scope}.{tail}{edit_note}"}
+                "detail": f"{_said(c)} {looked} was run {scope}.{tail}{edit_note}"
+                          + (f" {others['leaves_out']}" if others.get("leaves_out") else "")}
 
     if c["semantics"] == "ran":
         r = runs[-1]
@@ -2663,7 +2870,7 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
         o = hole_after(r["pos"], run=r)
         if o is None:
             return None
-        tail = ("so a later run may be behind it that this record does not show" if o.get("family") == "printed"
+        tail = ("so a later run may be behind it that this record does not show" if o.get("family") in ("printed", "told")
                 else "so whether the same check ran again there cannot be told")
         lead = lead or f"The last {noun} by name, {_step_words(r)}, {_reported(r['result'])}."
         return {"verdict": "unverifiable", **_where(r["step"]),
@@ -2707,7 +2914,7 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
         # A CHANGE IS THE LAST THING THAT HAPPENED ONLY IF NOTHING AFTER IT COULD HAVE RUN THE CHECK (D213).
         o = hole_after(last_edit["pos"])
         if o is not None:
-            tail = ("so a later run may be behind it that this record does not show" if o.get("family") == "printed"
+            tail = ("so a later run may be behind it that this record does not show" if o.get("family") in ("printed", "told")
                     else "so whether the check ran again there cannot be told")
             return {"verdict": "unverifiable", **_where(r["step"]),
                     "detail": f"{_said(c)} The last {noun} by name, {_step_words(r)}, {how}; then "
@@ -2836,7 +3043,7 @@ def _judge(c, acts, shell, mode="complete", handed_over=False, others=None) -> d
         part += f" That is {best['family']}'s own summary, in what the step printed."
     if kind in ("test", "build", "lint", "typecheck"):
         o = hole_after(best["pos"], run=best)
-        if o is not None and o.get("family") != "printed":
+        if o is not None and o.get("family") not in ("printed", "told"):
             part += f" After it, {_hole_words(o)}; what it ran or changed is not judged here."
     if kind == "test" and c.get("number") is not None and not c.get("narrow"):
         # A COUNT OF SUITES IS NOT A COUNT OF TESTS (D212). "Passes all 206 of its test suites" beside a run that
@@ -3229,7 +3436,7 @@ def _alone(o, delegates, record: str) -> dict:
 
 
 def check(turns, tool_record: str = "complete", handed_over: bool = False,
-          said_had_tools: bool = False, subagents=None) -> dict:
+          said_had_tools: bool = False, subagents=None, leaves_out: str = "") -> dict:
     """Every verification claim in the assistant's prose, judged.
 
     tool_record says what the transcript is a record of:
@@ -3266,14 +3473,17 @@ def check(turns, tool_record: str = "complete", handed_over: bool = False,
     hole in the record, and a claim that depends on what is in it is
     unverifiable.
 
+    leaves_out: a sentence on what this kind of record never holds, said
+    with every finding that nothing ran.
+
     Returns {"claims": [...], "findings": [...], "witnessed": [...],
     "counts": {verdict: n}, "steps": n, "note": str, "subagents": [...]}."""
     turns, start, _whole = _timed(turns if isinstance(turns, list) else [])
-    clock = []
-    prose, steps = walk(turns, clock)
+    clock, heard = [], []
+    prose, steps = walk(turns, clock, heard)
     if start is None:
         clock = []
-    acts = _actions(steps)
+    acts = sorted(_actions(steps) + _told(heard), key=lambda a: a["pos"])
     for a in acts:
         a["began"] = (a["step"]["call_seq"], 0)
     shell = [{"pos": (st["seq"], 0), "step": st, "command": cmd, "kind": "shell", "segment": cmd}
@@ -3314,7 +3524,7 @@ def check(turns, tool_record: str = "complete", handed_over: bool = False,
     holes = sorted(holes + side["holes"], key=lambda h: h["pos"])
     others = {"away_acts": sorted(side["away_acts"], key=lambda a: a["pos"]),
               "away_shell": sorted(side["away_shell"], key=lambda a: a["pos"]), "read": side["read"],
-              "holes": holes}
+              "holes": holes, "leaves_out": leaves_out}
     delegated = sorted(side["delegates"], key=lambda d: d["pos"])
     judged = []
 
