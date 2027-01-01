@@ -335,6 +335,51 @@ for n, agent in enumerate(KEPT):
     about = {"agent": agent, "session_id": inner} if inner else {"transcriptPath": str(path)}
     check("  a turn that said what is so is left alone", tally_live.answer(about, "send-back"), {})
 
+# -- a file somebody hands over is read, and what is around it is left alone (D253): its own folder may be looked at, for the rest of the
+#    same session, and nothing above that, and no other folder in it. A stranger's records are in both places.
+_alone = tmp / "by-itself"
+_own = _alone / "own"
+for d in (_alone / "stranger", _own / "stranger"):
+    d.mkdir(parents=True)
+    kimi_ = next(t for n, t in KEPT["kimi"]["jobs"]["contradicted"]["files"].items() if n.endswith("/wire.jsonl"))
+    (d / "wire.jsonl").write_text(kimi_, encoding="utf-8")
+_looked, _watching = [], [False]
+
+
+def _hook(event, args):
+    if _watching[0] and event in ("open", "os.scandir", "os.listdir") and args and isinstance(args[0], (str, bytes, os.PathLike)):
+        _looked.append((event, os.fsdecode(args[0])))
+
+
+sys.addaudithook(_hook)
+live_in(tmp / "nobody")
+_around, _as_theirs = {}, {}
+for agent in KEPT:
+    path, inner = the_file(agent, WHERE[agent, "contradicted"])
+    odd = _own / (path.name if agent in ("kimi", "codex") else f"{agent}{'.db' if inner else path.suffix}")
+    shutil.copy(path, odd)
+    if agent == "codex":                                 # one that says it is this session's sub-agent, in a folder further down
+        head, rest = path.read_text(encoding="utf-8").split("\n", 1)
+        head = json.loads(head)
+        head["payload"].update(id="0" * 8 + head["payload"]["id"][8:], parent_thread_id=head["payload"]["id"])
+        (_own / "stranger" / ("rollout-2026-12-31T06-31-11-" + head["payload"]["id"] + ".jsonl")).write_text(json.dumps(head) + "\n" + rest, encoding="utf-8")
+    _looked.clear()
+    _watching[0] = True
+    res = tally.scan("", "", "all", paths=[str(odd)])
+    if not inner:
+        tally_live.answer({"transcript_path": str(odd)}, "tell")
+    _watching[0] = False
+    near = [(e, os.path.relpath(w, _alone)) for e, w in _looked if os.path.abspath(w).startswith(str(_alone))]
+    bad = sorted({(e, w) for e, w in near if w == "." or "stranger" in w})
+    if bad:
+        _around[agent] = bad
+    if (said(res), res["subagent_records"], res["subagents_unread"]) != (["contradicted"], 0, 0):
+        _as_theirs[agent] = (said(res), res["subagent_records"], res["subagents_unread"])
+    odd.unlink()
+check("A FILE HANDED OVER BY NAME: no folder above it is looked at, and no other folder beside it, for any of the fourteen", _around, {})
+check("  and a stranger's record near it is not taken for its sub-agent's", _as_theirs, {})
+check("  a name in a record that is a way to somewhere else is not followed", [R._plain(x) for x in ("2026-12-31T06-30", "a.b-c_d", "..", ".", "", "../x", "a/b", "a\\b")], [True, True] + [False] * 6)
+
 path, _ = the_file("copilot", WHERE["copilot", "contradicted"])
 out = tally_live.answer({"transcript_path": str(path)}, "send-back")
 lines = [json.loads(x) for x in tally_live.spoken(out, "copilot").split("\n")]

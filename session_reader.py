@@ -1100,12 +1100,13 @@ def _thread_of_name(name: str) -> str:
     return m.group(1) if m else core
 
 
-def codex_rollouts(root=None) -> list:
-    """Every rollout file under Codex's sessions folder, plain or compressed."""
+def codex_rollouts(root=None, below=True) -> list:
+    """Every rollout file under Codex's sessions folder, plain or compressed;
+    with `below` False, the ones in that one folder and in none under it."""
     r = pathlib.Path(str(root)) if root else codex_sessions_dir()
     if not r.is_dir():
         return []
-    return sorted(p for p in r.rglob("rollout-*") if p.name.endswith((".jsonl", ".jsonl.zst")))
+    return sorted(p for p in (r.rglob if below else r.glob)("rollout-*") if p.name.endswith((".jsonl", ".jsonl.zst")))
 
 
 def find_codex_rollout(thread_id: str, root=None):
@@ -1122,13 +1123,13 @@ def find_codex_rollout(thread_id: str, root=None):
         sorted(hits, key=lambda p: (not p.name.endswith(".zst"), p.name))[-1]
 
 
-def codex_index(root=None, since_name: str = "") -> dict:
+def codex_index(root=None, since_name: str = "", below=True) -> dict:
     """{thread id: what its first line says, and its path} for the rollouts
     under `root`. `since_name` leaves out files named for an earlier time
     than that rollout: a sub-agent is started after its parent."""
     out = {}
     edge = since_name[len("rollout-"):len("rollout-") + 19] if since_name.startswith("rollout-") else ""
-    for p in codex_rollouts(root):
+    for p in codex_rollouts(root, below):
         if edge and p.name[len("rollout-"):len("rollout-") + 19] < edge:
             continue
         try:
@@ -1179,7 +1180,8 @@ def find_codex_subagents(path, turns, meta, root=None, index=None) -> tuple:
         return [], []
     try:
         if index is None:
-            index = codex_index(root or pathlib.Path(str(path)).parent, since_name="")
+            # a rollout somebody named: the ones beside it, and not all that is under the folder they keep it in (D253)
+            index = codex_index(root or pathlib.Path(str(path)).parent, since_name="", below=bool(root))
     except Exception:                                    # noqa: BLE001
         return [], []
     kids, frontier, seen = [], {me}, {me}

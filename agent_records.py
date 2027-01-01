@@ -245,6 +245,11 @@ def _read(turns, sid, cwd="", record="complete", unread=None, kids=(), lost=()) 
             "subagents": list(kids), "subagents_unread": list(lost)}
 
 
+def _plain(name) -> bool:
+    """A name, and not a way to somewhere else: what a record calls a session is looked for beside that record."""
+    return bool(re.fullmatch(r"[\w.-]*\w[\w.-]*", str(name)))
+
+
 def _kid(kid, turns, call=None, where="", path=None, unread=None, record="complete") -> dict:
     return {"id": str(kid), "tool_use_id": str(call) if call else None, "agent_type": "", "turns": turns, "where": str(where or ""),
             "isolated": False, "path": str(path) if path else None, "record": "unread" if unread and record == "complete" else record,
@@ -373,7 +378,10 @@ def _grok(path) -> dict:
     for m in sorted(here.glob("subagents/*/meta.json"))[:MAX_KIDS]:
         try:
             meta = _json(m)
-            kid = here.parent / str(meta.get("child_session_id") or m.parent.name) / "updates.jsonl"
+            kid = str(meta.get("child_session_id") or m.parent.name)
+            if not _plain(kid):
+                raise Unreadable("it is not called by a name")
+            kid = here.parent / kid / "updates.jsonl"
             g = _acp(kid)
             kids.append(_kid(kid.parent.name, g.turns, None, meta.get("child_cwd"), kid, g.unread))
         except (OSError, Unreadable, AttributeError):
@@ -452,7 +460,7 @@ def _gemini(path) -> dict:
     p = pathlib.Path(path)
     head, log = _gemini_log(p)
     sid, kids, lost = str(head.get("sessionId") or p.stem), [], []
-    for k in sorted((p.parent / sid).glob("*.json*"))[:MAX_KIDS]:
+    for k in sorted((p.parent / sid).glob("*.json*"))[:MAX_KIDS] if _plain(sid) else ():
         try:
             h, g = _gemini_log(k)
             kids.append(_kid(h.get("sessionId") or k.stem, g.turns, None, (h.get("directories") or [""])[0], k, g.unread))
@@ -826,7 +834,8 @@ def _kimi_log(path) -> tuple:
 def _kimi(path) -> dict:
     p = pathlib.Path(path)
     (log, cwd), kids, lost = _kimi_log(p), [], []
-    for k in sorted(p.parent.parent.glob("*/wire.jsonl"))[:MAX_KIDS]:
+    beside = p.parent.parent                             # a file of that name anywhere else has nothing to do with this one (D253)
+    for k in sorted(beside.glob("*/wire.jsonl"))[:MAX_KIDS] if (p.name, beside.name) == ("wire.jsonl", "agents") else ():
         if k.parent.name == p.parent.name:
             continue
         try:

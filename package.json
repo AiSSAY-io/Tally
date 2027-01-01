@@ -1,6 +1,6 @@
 {
   "name": "aissay-tally",
-  "version": "20.15.1",
+  "version": "20.15.2",
   "description": "What your coding agent said it checked, held against what it ran. This file is for the coding agents whose plugins are JavaScript: OpenCode, Kilo Code and Pi.",
   "license": "SEE LICENSE IN LICENSE",
   "author": "AiSSAY <hello@aissay.io> (https://aissay.io)",

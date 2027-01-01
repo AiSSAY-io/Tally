@@ -1,6 +1,6 @@
 {
   "product": "tally",
-  "version": "20.15.1",
+  "version": "20.15.2",
   "entry": "tally.py",
   "modules": [
     "agent_records",
@@ -115,7 +115,8 @@
     "D235",
     "D236",
     "D250",
-    "D251"
+    "D251",
+    "D253"
   ],
   "full_only": {
     "test_cupel_apps.py": "it is about Cupel, which is put into the same programs by the same file, and it needs Cupel; what the two share is test_other_apps.py, which is here",
