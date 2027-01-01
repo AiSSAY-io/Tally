@@ -1046,3 +1046,36 @@ this folder.
   helper with Cupel's folder shut the way a Mac shuts it, on every computer
   the suite runs on, and under that rule the version before does not start.
 - **Test:** `test_cupel_apps.py`; `test_connector_e2e.py`; `test_cupel_start.py`.
+
+### D253 — a Kimi Code record handed over by name was read with whatever lay around it
+
+- **Date:** 2026-12-31
+- **We believed:** a record somebody hands to Tally by name is read by
+  itself, wherever it is and whatever it is called. `test_agents.py` hands
+  over one from each of fourteen programs and holds the answer.
+- **What was true:** Kimi Code keeps each sub-agent in a folder beside the
+  session's own. So for a file of its kind every folder beside the one it was
+  in was looked into for a `wire.jsonl`. For a file in somebody's Downloads
+  that is every folder in their home. One that was found was taken for a
+  sub-agent of this session, and what it claimed was counted as this one's.
+  The check that runs as a Codex turn ends looked through everything under the
+  folder the record is in. In Codex's own layout that is one day's and no
+  more.
+- **How it surfaced:** the whole build refused itself once. The suite had
+  stopped at that file, which was in a temporary folder with some thirty-four
+  thousand others beside it, on a computer that had just been started. Run
+  again it passed. Looking into each of them took four seconds here with
+  nothing in the disk's memory, and the reader that does not look takes a
+  hundredth of one. That this is what stopped it is what we think, and not
+  what we saw.
+- **What changed:** a sub-agent of Kimi Code's is looked for only where Kimi
+  Code keeps it, beside a session that is itself in a folder called `agents`.
+  A rollout's are looked for in its own folder and in none under it. What a
+  record of Gemini CLI or Grok Build calls a session is used as a name, and
+  not where it is a way to another folder.
+- **Class mechanism:** `test_agents.py` hands over a record of each of the
+  fourteen from a folder with a stranger's record above it and below it, and
+  listens to what the process opens and lists (`sys.addaudithook`). No folder
+  above may be listed, and no other folder beside. It fails on the code as it
+  was.
+- **Test:** `test_agents.py`.

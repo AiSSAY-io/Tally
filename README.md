@@ -1,4 +1,4 @@
-# Tally — 20.15.1
+# Tally — 20.15.2
 
 What your coding agent said it checked, held against what it ran.
 
