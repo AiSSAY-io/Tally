@@ -51,6 +51,8 @@ the program's own (its instructions to its model, its tools' descriptions)
 is cut out, with the number of characters in its place. `test_agents.py`
 lays each one out again and holds the answer. The version each was read from
 is in the file, and in `agent_records.py`.
+[What they wrote about the first job](../docs/what-agents-write-down.md), side
+by side.
 
 Every Monday GitHub does all of it again with the newest version of each
 program (`.github/workflows/agents.yml`). When one of them changes how it

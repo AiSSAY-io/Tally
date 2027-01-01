@@ -138,6 +138,148 @@ for agent, kept in KEPT.items():
         check(f"    one session, whole, with nothing in it that was not understood",
               (res["sessions_scanned"], res["unreadable"], res["unread_kinds"], res["subagents_unread"]), (1, [], {}, 0))
 
+# =============================================================================
+# 1b. THE PAGE THAT SAYS WHAT EACH OF THEM WRITES DOWN (docs/what-agents-write-down.md), held to the records it is about (20.15.1)
+# =============================================================================
+PAGE = RECORDS.parent.parent / "docs" / "what-agents-write-down.md"
+page = PAGE.read_text(encoding="utf-8")
+_WORDS = ("success", "is_error", "isError", "status")
+
+
+def entries(job):
+    """Every entry of a kept record, whichever way the program keeps them."""
+    for text in (job.get("files") or {}).values():
+        rows = []
+        for line in text.splitlines():
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                pass
+        if not any(isinstance(r, dict) for r in rows):
+            try:
+                rows = [json.loads(text)]
+            except ValueError:
+                rows = []
+        yield from rows
+    for t in (job.get("tables") or {}).values():
+        for row in t["rows"]:
+            for v in row:
+                if isinstance(v, str) and v[:1] in ("[", "{"):
+                    yield json.loads(v)
+
+
+def beside(agent, job, printed):
+    """What stands beside the run that printed this: the program's word for
+    it, its exit code where that is a field, and where that is in the output."""
+    words, fields, inside, there = set(), set(), set(), False
+
+    def down(o, ups):
+        nonlocal there
+        if isinstance(o, str) and printed in re.sub(r"\x1b\[[0-9;]*m", "", o):
+            there = True
+            word = next((f'"{k}": {json.dumps(up[k])}' for up in reversed(ups) for k in _WORDS if isinstance(up.get(k), (str, bool))), None)
+            words.update([word] if word else [])
+            inside.update(m.group(0) for m in re.finditer(r"(?i)[^\n\[\]<>]*\bexit(?:ed)?\b[^\n\[\]<>]*\d[^\n\[\]<>]*", o))
+        for k, v in o.items() if isinstance(o, dict) else enumerate(o) if isinstance(o, list) else ():
+            if re.fullmatch(r"(?i)exit(?:_?code)?", str(k)) and type(v) is int:
+                fields.add(f'"{k}": {v}')
+            down(v, ups + [o] if isinstance(o, dict) else ups)
+
+    for e in entries(KEPT[agent]["jobs"][job]):
+        if printed in re.sub(r"\\u001b\[[0-9;]*m", "", json.dumps(e)):
+            down(e, [])
+    return there, sorted(words), sorted(fields), min(inside, key=len, default=None)
+
+
+def rows_under(title):
+    """The rows of the table under a heading, its own heading left out."""
+    part = page.split(f"\n## {title}\n", 1)[1].split("\n## ", 1)[0]
+    return [[c.strip() for c in r.strip("| ").split(" | ")] for r in part.splitlines() if r.startswith("| ")][1:]
+
+
+_runs = {a: (beside(a, "witnessed", "5 passed"), beside(a, "contradicted", "2 failed, 3 passed")) for a in KEPT}
+check("THE PAGE: in every record the run is there, with one word beside it when it passes and one when it fails",
+      {a for a, two in _runs.items() if [(t, len(w)) for t, w, _, _ in two] != [(True, 1)] * 2}, set())
+_want = []
+for a, ((_, w1, _, _), (_, w2, field, inside)) in _runs.items():
+    code = f"`{field[0]}`" if field else f"in the output: `{inside}`" if inside else "not written down"
+    _want.append([f"{R.NAMES[a]} {KEPT[a]['program'].rsplit('@', 1)[1]}", f"`{w1[0]}`", f"`{w2[0]}`", code])
+_told = rows_under("In seven of them the word is the same as for a pass")
+check("  the table says what the fourteen records say, word for word", sorted(_told), sorted(_want))
+check("  and the seven whose word does not change come first", [r[1] == r[2] for r in _told], [True] * 7 + [False] * 7)
+_field, _inside = [a for a, r in _runs.items() if r[1][2]], [a for a, r in _runs.items() if not r[1][2] and r[1][3]]
+check("  six have the exit code in a field, seven only in the output, and one nowhere", (len(_field), len(_inside), sorted(set(KEPT) - set(_field) - set(_inside))), (6, 7, ["continue"]))
+check("  and six of those seven say it only when it is not 0", [a for a in _inside if _runs[a][0][3]], ["droid"])
+_no = {}
+for a in KEPT:
+    for e in entries(KEPT[a]["jobs"].get("refused") or {}):
+        t = json.dumps(e)
+        if re.search(r"was denied|was not executed|a rule which prevents", t):
+            _no.setdefault(a, set()).update(re.findall(r'"(?:success|status)": (?:"(?:failed|error)"|false)', t) + re.findall(r'"code": "denied"', t))
+check("  where the command was turned down the word did change, in the four it was tried in", _no,
+      {"copilot": {'"success": false', '"code": "denied"'}, "grok": {'"status": "failed"'}, "opencode": {'"status": "error"'}, "kilo": {'"status": "error"'}})
+
+_by_hand = {a: beside(a, "by_hand", "3 failed, 2 passed") for a in KEPT if "by_hand" in KEPT[a]["jobs"]}
+
+
+def whose(there, words, fields, inside):
+    return (there, words[0] if words else None, "field" if fields else "output" if inside else None)
+
+
+_differ = {a: (whose(*_runs[a][1]), whose(*_by_hand[a])) for a in _by_hand if whose(*_runs[a][1]) != whose(*_by_hand[a])}
+# Gemini and Kimi keep a person's run as a message, and say there how it ended: the same news, with no step for a word to stand beside
+check("  TYPED BY THE PERSON, in twelve of them, and not written down the same way in eight", (len(_by_hand), sorted(set(_differ) - {"gemini", "kimi"})),
+      (12, ["claude-code", "copilot", "crush", "grok", "kilo", "opencode", "pi", "qwen"]))
+check("    the two that are told in a message still say the exit code", [_differ[a][1] for a in ("gemini", "kimi")], [(True, None, "output")] * 2)
+_CELLS = {"field": "exit code in a field", "output": "exit code in the output", None: "no exit code"}
+_want = {"GitHub Copilot CLI": [f"`{w[1]}`" for w in _differ["copilot"]], "Grok Build": [f"`{w[1]}`" for w in _differ["grok"]],
+         "OpenCode, Kilo Code": [_CELLS[w[2]] for w in _differ["opencode"]], "Crush, Pi": [_CELLS[w[2]] for w in _differ["crush"]],
+         "Claude Code": [f"`{_differ['claude-code'][0][1]}`, {_CELLS[_differ['claude-code'][0][2]]}", f"no such field, {_CELLS[_differ['claude-code'][1][2]]}"],
+         "Qwen Code": [_CELLS[_differ["qwen"][0][2]], "not written down at all"]}
+check("    the table of those eight says so", {r[0]: r[1:] for r in rows_under("It is different again when you run them yourself")}, _want)
+check("    where two share a row they do the same", ([w[2] for w in _differ["kilo"]], [w[2] for w in _differ["pi"]], [_differ[a][1][0] for a in ("claude-code", "qwen")]),
+      ([w[2] for w in _differ["opencode"]], [w[2] for w in _differ["crush"]], [True, False]))
+
+_run = next(e["payload"]["item"] for e in entries(KEPT["codex"]["jobs"]["contradicted"]) if (e.get("payload") or {}).get("type") == "item_completed" and "exit_code" in e["payload"]["item"])
+_typed = next(e["payload"] for e in entries(KEPT["codex"]["jobs"]["by_hand"]) if (e.get("payload") or {}).get("type") == "item_completed" and "exit_code" in e["payload"]["item"])
+check("  Codex: when it started and ended, and who asked", (_typed["item"]["source"], _run["source"] != "user_shell", _typed["started_at_ms"] < _typed["completed_at_ms"]), ("user_shell", True, True))
+_grok = next(e["params"]["update"]["rawOutput"] for e in entries(KEPT["grok"]["jobs"]["contradicted"]) if "2 failed" in json.dumps(e))
+check("  Grok Build names the file with the whole output", _grok["output_file"].endswith(".log"))
+check("  Qwen Code has a word for how it ended", next(e["toolCallResult"]["resultDisplay"]["outcome"] for e in entries(KEPT["qwen"]["jobs"]["contradicted"]) if "2 failed" in json.dumps(e)), "failed")
+check("  and Pi's whole job is eleven lines", [len(t.splitlines()) for t in KEPT["pi"]["jobs"]["contradicted"]["files"].values()], [11])
+
+_places = {}
+for a, place in rows_under("Where each one keeps it"):
+    _places[a] = re.escape(re.search(r"`([^`]+)`", place).group(1))
+    for name in ("folder", "id", "year", "month", "day"):
+        _places[a] = _places[a].replace(re.escape(f"<{name}>"), "[^/]+")
+_wrong = {}
+for a, kept in KEPT.items():
+    job = kept["jobs"]["contradicted"]
+    names = [n[len("shop/"):] if a == "crush" else n for n in ([job["db"]] if job.get("db") else job["files"])]
+    if not any(re.fullmatch(_places.get(R.NAMES[a], "-"), n) for n in names):
+        _wrong[a] = names
+check("  where each one keeps it is where it was found", (len(_places), _wrong), (14, {}))
+
+_code = re.search(r"```python\n(.*?)```", page, re.S).group(1)
+_met = {}
+for a in ("opencode", "kilo"):
+    live_in(WHERE[a, "contradicted"])
+    _in_it = {}
+    exec(compile(_code.replace("opencode", a), "the page's own lines", "exec"), _in_it)
+    _met[a] = [len(_in_it["con"].execute("select data from part").fetchall()) > 3]
+    for q in ("select access_token from account", "select * from part, account", "delete from part"):
+        try:
+            _met[a].append(_in_it["con"].execute(q).fetchall())
+        except sqlite3.DatabaseError as e:
+            _met[a].append(str(e) if "access_token from" in q else "refused")
+    _in_it["con"].close()
+check("  its lines of Python read the conversation, and SQLite refuses them a sign-in in the words it gives", _met,
+      {a: [True, "access to account.access_token is prohibited", "refused", "refused"] for a in ("opencode", "kilo")})
+check("  and those words are on the page", "`access to account.access_token is prohibited`" in page)
+_links = re.findall(r"\]\((?!https?:)([^)#]+)\)", page)
+check("  what it links to in this repository is there", (_links, [x for x in _links if not (PAGE.parent / x).exists()]), (["../lab/kept", "../lab"], []))
+
 # ---- the same records, asked about from a chat (20.14.0): one program by its name, and what it said a moment ago --------------------
 import tally_connect as TC                                    # noqa: E402
 import tools_connect as C                                     # noqa: E402

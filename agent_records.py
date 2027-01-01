@@ -18,11 +18,12 @@ versions are in AGENTS below, the method in lab/README.md). The one
 exception is VS Code, which cannot be run without an account: its reader was
 written from VS Code's own source and has not met a real session yet.
 
-WHAT THEY CALL SUCCESS. The same failing test run is `"success": true` in one
-of these records, `"is_error": false` in another and `"completed"` in two
-more: the tool worked, and the tests failed. So none of those words is taken
-for a pass. The exit code is, where the program wrote one down, and what the
-run printed is.
+WHAT THEY CALL SUCCESS. In seven of these records a failing test run has the
+same word beside it as a passing one: `"success": true`, `"is_error": false`,
+`"completed"` in three of them, `"done"`. The tool worked, and the tests
+failed. So none of those words is taken for a pass. The exit code is, where
+the program wrote one down, and what the run printed is. They are side by
+side in docs/what-agents-write-down.md.
 
 A COMMAND THAT NEVER RAN. One that was refused, or was asked for wrongly, is
 in the record too, and looks like a failed one. It is kept as a step, and not
