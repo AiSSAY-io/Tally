@@ -39,6 +39,13 @@ plays the jobs:
 The last one puts Tally into the program with the line in the read-me, and
 checks that the agent is told once.
 
+`ask.py` does what a person does with the button on Tally's page. Tally is
+added to the program, the model asks it about the job before, what comes back
+is read, and Tally is taken out again. Ten of these programs have a command
+for adding a helper, and it is for those:
+
+    python3 lab/ask.py gemini
+
 `kept/` is what each program wrote, on 31 December 2026. The text that is
 the program's own (its instructions to its model, its tools' descriptions)
 is cut out, with the number of characters in its place. `test_agents.py`

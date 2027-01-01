@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aissay-tally"
-version = "20.14.0"
+version = "20.15.0"
 description = "What your coding agent said it checked, held against what it ran. For Claude Code, Codex, Copilot, Gemini CLI, OpenCode and ten more coding agents."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -22,7 +22,7 @@ Source = "https://github.com/AiSSAY-io/Tally"
 tally = "tally:main"
 
 [tool.setuptools]
-py-modules = ["agent_records", "desk", "local_server", "session_reader", "tally", "tally_action", "tally_connect", "tally_live", "tally_page", "tally_sample", "tools_connect", "windows_shell", "work_claims", "zstd_min"]
+py-modules = ["agent_records", "desk", "local_server", "other_apps", "session_reader", "tally", "tally_action", "tally_connect", "tally_live", "tally_page", "tally_sample", "tools_apps", "tools_connect", "windows_shell", "work_claims", "zstd_min"]
 
 # what an assistant is told of each tool: `tally --mcp` reads it from here when this is installed as a package
 [tool.setuptools.data-files]

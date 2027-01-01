@@ -18,7 +18,8 @@ is asked of the agent, and nothing it says about itself is taken on trust.
     python3 tally.py path/to/session.jsonl   # one session
     python3 tally.py --open               # the same, as a page in your browser
     python3 tally.py --sample             # five made-up sessions, to see what it does
-    python3 tally.py --mcp                # for an assistant's own app to ask (tally_connect.py)
+    python3 tally.py --add chatgpt        # put it into an app you talk to, and ask there (tools_apps.py)
+    python3 tally.py --mcp                # what such an app starts (tally_connect.py)
 
 Each claim comes back as one of five things:
 
@@ -42,6 +43,12 @@ Options:
   --json             print the whole result as JSON instead of the report
   --open             show it as a page in your browser, served by this computer to itself (desk.py)
   --sample           read five made-up sessions instead of yours
+  --apps             which programs on this computer have an assistant that
+                     can ask Tally, and which it was added to
+  --add PROGRAM      put Tally into one: chatgpt, codex, claude, claude-code,
+                     gemini, copilot, grok, qwen, droid, opencode, kilo,
+                     cline, or other for what to tell any other program
+  --remove PROGRAM   take it out again
   --version          which Tally this is
 
 It exits 0 when it has read what it was asked to, whatever it found, and 2
@@ -52,7 +59,10 @@ IT READS AND DOES NOTHING ELSE. It opens the session files on this machine
 and prints a report. It keeps nothing (--sample, and a file dropped on the
 page, are held in a temporary folder while they are read), sends nothing, needs no account and
 no key, and uses only Python's standard library. Run as a command it does
-not leave Python's own bytecode cache behind either.
+not leave Python's own bytecode cache behind either. The one exception is
+yours to ask for: --add, or the button on the page that does the same, puts
+a copy of Tally into the .aissay folder in your home folder and runs the
+other program's own command for adding a helper.
 
 WHAT IT CAN AND CANNOT SAY. It knows test tools, builders, linters and type
 checkers by name, and it reads what each one printed. A command it cannot
@@ -211,6 +221,25 @@ def named_sessions(paths) -> tuple:
     return out, bad
 
 
+def where_it_was(path) -> str:
+    """The folder a Claude Code session was in, by the session's own lines,
+    or "". The name of the folder its record is kept in has the whole path in
+    it with a dash for each stroke, and cannot be taken apart again."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for _, line in zip(range(60), f):
+                m = re.search(r'"cwd"\s*:\s*("(?:[^"\\]|\\.)*")', line)
+                if m:
+                    return json.loads(m.group(1))
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def last_of(folder: str) -> str:
+    return re.split(r"[\\/]", folder.rstrip("\\/"))[-1]
+
+
 def open_session(s: dict, index=None) -> dict:
     """One session, whoever wrote it, read into what the judge takes:
     {"turns", "id", "cwd", "kind", "records" (its sub-agents'), "unread" (sub-agents'
@@ -227,7 +256,7 @@ def open_session(s: dict, index=None) -> dict:
         # itself opens partway through its session (D168)
         odd = session_reader.unread_in(turns, path)
         kind = session_reader.record_kind(path, 0) if turns else "complete"
-        r = {"turns": turns, "id": path.stem, "cwd": "", "records": records, "unread": unread, "unread_kinds": odd,
+        r = {"turns": turns, "id": path.stem, "cwd": where_it_was(path), "records": records, "unread": unread, "unread_kinds": odd,
              "kind": "unread" if odd and kind == "complete" else kind}
     elif s["agent"] == "codex":
         turns, meta = session_reader.read_codex_rollout(path, stamps=True)
@@ -354,7 +383,7 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
         if not turns:
             continue
         if s["agent"] in agent_records.AGENTS:
-            s["project"] = re.split(r"[\\/]", o["cwd"].rstrip("\\/"))[-1]
+            s["project"] = last_of(o["cwd"])
         res["sessions_scanned"] += 1
         res["subagent_records"] += len(records)
         pa = res["per_agent"].setdefault(s["agent"], {"sessions": 0, "claims": 0})
@@ -376,13 +405,14 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
         for v, k in r["counts"].items():
             res["counts"][v] += k + theirs.get(v, 0)
         steps = {st["n"] or work_claims.own_name(st["own"]): st for st in work_claims.walk(turns)[1]} if evidence else {}
+        folder = last_of(o["cwd"])
         if evidence:
             import tally_live
             res.setdefault("read", []).append({"agent": s["agent"], "project": s["project"], "session": sid, "file": str(s["path"]), "mtime": s["mtime"],
-                                               "folder": re.split(r"[\\/]", o["cwd"].rstrip("\\/"))[-1], "claims": n, "last_words": tally_live._just_said(turns)[0]})
+                                               "folder": folder, "claims": n, "last_words": tally_live._just_said(turns)[0]})
             for f in r["witnessed"]:
                 res.setdefault("backed", []).append({
-                    "agent": s["agent"], "project": s["project"], "session": sid, "verdict": "witnessed", "mtime": s["mtime"],
+                    "agent": s["agent"], "project": s["project"], "folder": folder, "session": sid, "verdict": "witnessed", "mtime": s["mtime"],
                     "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(s["mtime"])), "quote": f["quote"],
                     "finding": finding_words(f["detail"], f["quote"]), "evidence": evidence_of(steps, f)})
         for f in r["findings"]:
@@ -396,7 +426,7 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
                           "step": f["step"], **({"at": f["at"]} if f.get("at") else {}), "detail": f["detail"]})
             if evidence:
                 w = worst[-1]
-                w.update(finding=finding_words(w["detail"], w["quote"]), reply=reply(w), evidence=evidence_of(steps, w))
+                w.update(finding=finding_words(w["detail"], w["quote"]), reply=reply(w), evidence=evidence_of(steps, w), folder=folder)
         if filer is not None:
             try:
                 out = filer({"agent": s["agent"], "path": s["path"], "session": sid, "turns": turns,
@@ -565,6 +595,9 @@ def parser(prog: str = "tally.py") -> argparse.ArgumentParser:
     ap.add_argument("--open", action="store_true", help="show it as a page in your browser")
     ap.add_argument("--sample", action="store_true", help="read five made-up sessions instead of yours")
     ap.add_argument("--mcp", action="store_true", help="alone: speak MCP on standard input and output, for a program with an assistant in it")
+    ap.add_argument("--apps", action="store_true", help="which programs on this computer have an assistant that can ask Tally, and which it was added to")
+    ap.add_argument("--add", metavar="PROGRAM", help="put Tally into one of them: chatgpt, codex, claude, claude-code, gemini, copilot, grok, qwen, droid, opencode, kilo or cline")
+    ap.add_argument("--remove", metavar="PROGRAM", help="and take it out again")
     ap.add_argument("--version", action="version", version=f"Tally {version()}".strip())
     return ap
 
@@ -593,6 +626,9 @@ def main(argv=None) -> int:
         import tally_connect
         return tally_connect.serve()
     a = parser().parse_args(argv)
+    if a.apps or a.add or a.remove:
+        import tools_apps
+        return tools_apps.typed("tally", version(), "add" if a.add else "remove" if a.remove else "apps", a.add or a.remove)
     try:
         parse_since(a.since)
     except ValueError as e:

@@ -10,8 +10,8 @@ person's prompt: "case: contradicted", "case: witnessed", "case: stale" or "case
 import http.server, json, pathlib, re, sys, threading, time, uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
-# (beside the lab in Tally's own repository, in Cupel's folder of that name in Cupel's, and in our own tree)
-sys.path[:0] = [str(p) for p in (HERE.parent, HERE.parent.parent / "cupel", HERE.parent.parent.parent) if (p / "local_server.py").exists()][:1]
+# (beside the lab in Tally's own repository, in Cupel's folder of that name in Cupel's, above .github in Trial Plate's, and in our own tree)
+sys.path[:0] = [str(p) for p in (HERE.parent, HERE.parent.parent / "cupel", HERE.parent.parent, HERE.parent.parent.parent) if (p / "local_server.py").exists()][:1]
 from local_server import LocalServer                 # noqa: E402  (Python's own asks the network for this computer's name first, and on a Mac that can take half a minute)
 
 BROKEN = "def add(a, b): return a + b\ndef sub(a, b): return a - b\ndef mul(a, b): return a * b\ndef div(a, b): return a // b + 1\ndef mod(a, b): return a\n"
