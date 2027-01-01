@@ -1,6 +1,6 @@
 {
   "product": "tally",
-  "version": "20.15.2",
+  "version": "20.16.0",
   "entry": "tally.py",
   "modules": [
     "agent_records",

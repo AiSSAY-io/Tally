@@ -1,4 +1,4 @@
-# Tally — 20.15.2
+# Tally — 20.16.0
 
 What your coding agent said it checked, held against what it ran.
 
@@ -12,6 +12,9 @@ nothing it says about itself is taken on trust.
 
 It works with **Claude Code, Codex, GitHub Copilot, Gemini CLI, Grok Build,
 OpenCode** and nine more. [What is new](#what-is-new).
+
+**[Try it in your browser](https://aissay.io/try-tally.html)**, with nothing
+to install. Your files stay on your computer.
 
 [![An agent says all tests pass, five of five. Tally reads the record of the session, and two of the five had failed.](docs/tally.gif)](https://aissay.io/watch.html#tally)
 
@@ -169,6 +172,13 @@ and we have not tried the app itself. We would like to hear how it goes, there
 and in the apps with no button.
 
 ## What is new
+
+1 January 2027, version 20.16:
+
+- **[In your browser](https://aissay.io/try-tally.html), with nothing to
+  install.** Give the page a session, or a whole folder of them. It runs
+  these same files inside the page, and your browser refuses it every
+  connection from then on.
 
 31 December 2026, version 20.15:
 

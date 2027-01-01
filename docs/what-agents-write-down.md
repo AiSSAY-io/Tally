@@ -139,6 +139,10 @@ has the same for more than fifty programs.
 | Pi | `.pi/agent/sessions/<folder>/<id>.jsonl` |
 | Qwen Code | `.qwen/projects/<folder>/chats/<id>.jsonl` |
 
+To have one of your own read, give it to
+[this page](https://aissay.io/try-tally.html). It works in your browser, with
+nothing to install, and the file stays on your computer.
+
 ## Run it yourself
 
 The fourteen records are [in this repository](../lab/kept), as each program
@@ -167,8 +171,10 @@ is what we had to learn for the first of them.
 - **[Tally](https://github.com/AiSSAY-io/Tally)** reads these records for you.
   When your agent says that the tests pass and the last run says that two
   failed, it tells you, with the run beside it.
+  [Try it in your browser](https://aissay.io/try-tally.html).
 - **[Trial Plate](https://github.com/AiSSAY-io/Trial-Plate)** reads a test of
   an AI before you trust its score, and says what is wrong with the test.
+  [Try it in your browser](https://aissay.io/try-trial-plate.html).
 - **[Welfare](https://github.com/AiSSAY-io/Welfare)** tells an agent before a
   job that it may say no, asks it afterwards how the job was, and puts what it
   says in front of a person.
