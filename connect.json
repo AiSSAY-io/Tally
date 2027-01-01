@@ -4,6 +4,17 @@
   "title": "Tally"
  },
  "worker": "tally_connect.py",
+ "command": "tally.py",
+ "page": {
+  "say": "check what my coding agent just told me",
+  "ask": "Use Tally to check what my coding agent just told me.",
+  "reads": "the claim, the command, and the end of what the command printed",
+  "more": {
+   "say": "In Claude Code, Codex and eight more it can also speak up by itself, the moment a claim is not backed.",
+   "link": "https://github.com/AiSSAY-io/Tally#so-that-it-speaks-up-by-itself",
+   "link_says": "One command for each"
+  }
+ },
  "about": {
   "description": "Ask Claude whether what your coding agent said is true. Tally holds it against what the agent ran.",
   "long_description": "A coding agent ends a job with \"all tests pass\". Its program keeps a record of the session as it ran: every command, and what each one printed. Tally reads that record and holds the claim against it.\n\nWith this added, ask Claude things like \"check what Codex just told me\", \"what did my agents get wrong this week?\" or \"keep an eye on Claude Code while it works\". It reads Claude Code, Codex, GitHub Copilot, Gemini CLI, OpenCode and ten more, on this computer, also while they are still working. Nothing has to be added to them.\n\nIt needs Python 3.9 or newer, which is free. If this computer has none, Claude will say so and tell you how to get it.\n\nTally changes nothing and opens no connection to anything. What it answers goes to Claude, the way anything you type to Claude does: the sentence your agent wrote, the command, and the end of what the command printed. What looks like a password or a key is taken out first.",

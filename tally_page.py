@@ -17,7 +17,7 @@ import shutil
 import desk
 
 BODY = """
-<main><h1 id="big">Reading what your agents did.</h1><p class="lede" id="under"></p>
+<main>@ADDING@<h1 id="big">Reading what your agents did.</h1><p class="lede" id="under"></p>
 <div class="bar" id="bar" role="img" hidden></div>
 <div class="row" id="tools"><label class="meta" for="since">Sessions from</label>
 <select id="since"><option value="1d">the last day</option><option value="7d">the last week</option><option value="30d" selected>the last 30 days</option><option value="all">all time</option></select>
@@ -51,7 +51,7 @@ for(const w of all.slice(0,shown))box.append(card(w));
 if(all.length>shown)box.append(el('button',{type:'button',on:{click:()=>{shown+=50;list()}}},'Show more ('+(all.length-shown)+' left)'));
 if(res.claims&&!res.worst.length&&!show)box.append(el('p',{class:'note'},'Backed up means a run of that kind passed after the last recorded change. It does not mean the tests cover the change.'));
 if(res.unreadable.length)box.append(el('p',{class:'note'},'Could not read '+plural(res.unreadable.length,'file')+': '+res.unreadable.slice(0,3).join('; ')))}
-function card(w){const e=w.evidence,d=el('div',{class:'card'},el('div',{class:'tag c-'+w.verdict},NAME[w.verdict]),el('p',{class:'quote'},'“'+w.quote.replace(/`/g,'')+'”'),el('p',{},told(w.finding)),el('p',{class:'meta'},[called(w.agent),(w.project||'').replace(/^-/,''),w.when].filter(Boolean).join(', ')));
+function card(w){const e=w.evidence,d=el('div',{class:'card'},el('div',{class:'tag c-'+w.verdict},NAME[w.verdict]),el('p',{class:'quote'},'“'+w.quote.replace(/`/g,'')+'”'),el('p',{},told(w.finding)),el('p',{class:'meta'},[called(w.agent),w.folder||(w.project||'').replace(/^-/,''),w.when].filter(Boolean).join(', ')));
 if(e)d.append(el('details',{},el('summary',{},'See the record'),el('pre',{},'$ '+e.command+(e.output?'\n\n'+e.output:'\n\n(it printed nothing)'))));
 if(w.reply)d.append(el('div',{class:'row'},copier('Copy a reply for your agent',()=>w.reply)));return d}
 async function read(q){for(const b of document.querySelectorAll('#tools button'))b.disabled=true;$('#big').textContent='Reading what your agents did.';$('#under').textContent='';try{res=await ask('read',q);show=null;shown=0;draw()}catch(e){$('#big').textContent='It could not read them.';$('#under').textContent=e.message}for(const b of document.querySelectorAll('#tools button'))b.disabled=false}
@@ -81,6 +81,11 @@ def make(scan, version: str, claude_dir, codex_dir, start: dict, no_claims: str,
     import json
 
     import agent_records
+    import tools_apps
+    import tools_connect
+    T = tools_connect.table("tally")
     given = json.dumps({"start": start, "knows": list(agent_records.NAMES.values())}).replace("<", "\\u003c")
-    return desk.Desk("Tally", version, BODY, "const {start:START,knows:KNOWS}=" + given + ";" + SCRIPT,
-                     {"read": lambda q: {**answer(q, scan, claude_dir, codex_dir, others), "no_claims": no_claims}}, FOOT)
+    tools_apps.freshen(T, version)
+    return desk.Desk("Tally", version, BODY.replace("@ADDING@", tools_apps.panel(T)), "const {start:START,knows:KNOWS}=" + given + ";" + SCRIPT + tools_apps.script(T),
+                     {"read": lambda q: {**answer(q, scan, claude_dir, codex_dir, others), "no_claims": no_claims}, **tools_apps.doors(T, version)},
+                     FOOT, tools_apps.STYLE, tools_apps.BUTTON)

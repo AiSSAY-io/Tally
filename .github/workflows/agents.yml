@@ -58,3 +58,6 @@ jobs:
         env:
           GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig
         run: python lab/lab.py live ${{ matrix.agent }}
+      - name: Tally added by its button, asked from inside the program about the job before, and taken out again
+        if: always()
+        run: python lab/ask.py ${{ matrix.agent }}

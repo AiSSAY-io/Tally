@@ -1,4 +1,4 @@
-# Tally — 20.14.0
+# Tally — 20.15.0
 
 What your coding agent said it checked, held against what it ran.
 
@@ -21,9 +21,26 @@ OpenCode** and nine more. [What is new](#what-is-new).
 
 **In the Claude app.** Download
 [Add Tally to Claude](https://github.com/AiSSAY-io/Tally/raw/main/Add%20Tally%20to%20Claude.mcpb),
-double-click it and press *Install*. Then ask, in any chat:
+double-click it and press *Install*.
 
-> Check what Codex just told me.
+**In ChatGPT, Codex, Claude Code, Gemini CLI and seven more:**
+
+1. [Download Tally](https://github.com/AiSSAY-io/Tally/archive/refs/heads/main.zip)
+   and unzip it (on Windows, right-click it and choose *Extract All*).
+2. Double-click **Start Tally** (`.command` on a Mac, `.bat` on Windows). A
+   page opens in your browser.
+3. Press *Add to your assistant*, then *Add Tally* beside your app.
+4. Quit that app and open it again.
+
+The first time you start it, a Mac says it could not check the file. Close that, open
+*System Settings*, *Privacy & Security*, scroll to *Security*, and press
+*Open Anyway*. On Windows press *More info*, then *Run anyway*.
+
+![Tally's page: ChatGPT and Codex with Tally added and what to ask there, and a button each for Claude, Claude Code and Gemini CLI](docs/add.png)
+
+Then ask, in any chat:
+
+> Check what my coding agent just told me.
 >
 > What did my coding agents get wrong this week?
 >
@@ -31,27 +48,32 @@ double-click it and press *Install*. Then ask, in any chat:
 
 It reads every agent named below, also while one is still working, and
 nothing has to be added to them.
-[What Claude is told, and what it warns you of first](#in-the-claude-app).
+[What is added, and what your assistant is told](#asked-from-another-app).
 
-**Click.** [Download Tally](https://github.com/AiSSAY-io/Tally/archive/refs/heads/main.zip),
-unzip it (on Windows, right-click it and choose *Extract All*), and
-double-click **Start Tally** (`.command` on a Mac, `.bat` on Windows). Your
-report opens in your browser. *Show me an example* is there
-if you have no sessions yet.
+**Or look for yourself.** The page that Start Tally opens is your report:
+each claim, the run behind it, and a message to send back. *Show me an
+example* is there if you have no sessions yet.
 
 ![Tally's page: a claim that all tests pass, and the run that shows two failed](docs/tally.png)
-
-The first time, a Mac says it could not check the file. Close that, open
-*System Settings*, *Privacy & Security*, scroll to *Security*, and press
-*Open Anyway*. On Windows press *More info*, then *Run anyway*.
 
 **One line**, with [uv](https://docs.astral.sh/uv/) or pipx:
 
     uvx --from git+https://github.com/AiSSAY-io/Tally tally --open
     pipx run --spec git+https://github.com/AiSSAY-io/Tally tally --open
 
-**Inside your coding agent**, where it tells you as it happens. Type the
-lines for yours in a terminal, once:
+It needs Python 3.9 or newer and nothing else: no package, no account, no
+key. It reads files on your own machine and sends nothing. It keeps nothing
+either, unless you add it to another app: that puts one copy of it in the
+`.aissay` folder in your home folder.
+
+If it catches something for you, a star helps the next person find it. If it
+is wrong, [say so](https://github.com/AiSSAY-io/Tally/issues/new/choose): that
+helps more.
+
+## So that it speaks up by itself
+
+Inside a coding agent Tally can tell you as it happens, with nobody asking.
+Type the lines for yours in a terminal, once:
 
 | | |
 |---|---|
@@ -101,49 +123,57 @@ run. `fail-on` changes which answers do, and `fail-on: nothing` stops it. It
 shows what the agent said and the command it rests on, not what the command
 printed.
 
-It needs Python 3.9 or newer and nothing else: no package, no account, no
-key. It reads files on your own machine, keeps nothing, and sends nothing.
+## Asked from another app
 
-If it catches something for you, a star helps the next person find it. If it
-is wrong, [say so](https://github.com/AiSSAY-io/Tally/issues/new/choose): that
-helps more.
-
-## In the Claude app
-
-*Add Tally to Claude* is an extension for Claude's app on a Mac or a Windows
-computer. Before it adds one, Claude warns you that it could reach anything
-on your computer, and that Anthropic has not checked who made it. Both are
-true of any extension: it is a small program. This one is the files of this
-folder. It reads the records your coding agents keep, runs nothing, changes
-nothing and opens no connection.
-
-**What Claude is told.** Tally sends nothing. But Claude reads its answers,
-and Claude is not on your computer, so what is in an answer goes there the
-way anything you type to Claude does: the sentence your agent wrote, the
-command it rests on, the last twelve lines of what that printed, and the
-name of the folder. What looks like a password or a key is taken out first.
-That is a net, and a net has holes. Where a record may not leave your
-computer, use the page or the command: those tell nobody.
+**What your assistant is told.** Tally sends nothing. But your assistant
+reads its answers, and most assistants are not on your computer, so what is
+in an answer goes there the way anything you type to it does: the sentence
+your agent wrote, the command it rests on, the last twelve lines of what that
+printed, and the name of the folder. What looks like a password or a key is
+taken out first. That is a net, and a net has holes. Where a record may not
+leave your computer, use the page or the command: those tell nobody.
 
 **While an agent works.** The record is on your disk as it is written, so
 Tally can be asked at any moment. Asked to watch, it waits for the agent to
 finish saying something, holds that against the record there and then, and
-Claude tells you. It goes on for as long as you leave Claude to it.
+your assistant tells you, for as long as you leave it to it.
 
-**In another program that takes an MCP server**, such as ChatGPT's desktop
-app, Cursor, VS Code or LM Studio, give it this command, with
-[uv](https://docs.astral.sh/uv/) on the computer:
+**What the button does.** It puts a copy of Tally in the `.aissay` folder in
+your home folder and runs the app's own command for adding a helper (an MCP
+server). Tally does not open another app's settings. The folder you
+downloaded can go in the bin afterwards, and a newer Tally, opened once,
+takes the old one's place. *Take it out* is beside each app it is in.
+OpenCode and Kilo Code have no command for that: the page names the file, and
+the part of it to delete. In a terminal, `python3 tally.py --add chatgpt`
+does the same, `--remove` takes it out, and `--apps` says where it is.
+
+**In the Claude app** it is an extension, for a Mac or a Windows computer.
+Before it adds one, Claude warns you that it could reach anything on your
+computer, and that Anthropic has not checked who made it. Both are true of
+any extension: it is a small program. This one is the files of this folder.
+It reads the records your coding agents keep, runs nothing, changes nothing
+and opens no connection.
+
+**In an app with no button**, such as Cursor, VS Code or LM Studio: *My app is
+not in this list* on the page says what to give it. With
+[uv](https://docs.astral.sh/uv/) on the computer, this does as well:
 
     uvx --from git+https://github.com/AiSSAY-io/Tally tally --mcp
 
-Every suite here runs the extension the way Claude's app does, on Windows, a
-Mac and Linux. In those other programs we have not tried it yet, and would
-like to hear how it goes.
+**What was tried.** Codex, Claude Code, Gemini CLI, GitHub Copilot CLI, Grok
+Build, Qwen Code, Droid, OpenCode, Kilo Code and Cline, each run for real on
+Windows, a Mac and Linux with a stand-in for its model: Tally is added by the
+button, asked from inside, answers about the job before, and is taken out
+again (`lab/ask.py`). ChatGPT's app has Codex in it and shares its setting,
+and we have not tried the app itself. We would like to hear how it goes, there
+and in the apps with no button.
 
 ## What is new
 
-31 December 2026, version 20.14:
+31 December 2026, version 20.15:
 
+- **In ChatGPT, Codex, Claude Code, Gemini CLI and seven more.** One button
+  for each, on Tally's own page, and then you ask there.
 - **In the Claude app.** One file to double-click, and then you ask in a
   chat. It can also watch an agent while it works.
 
@@ -364,6 +394,7 @@ this folder.
 | `agent_records.py` | the other coding agents' own records of a session, read into the one shape the judge knows. |
 | `desk.py` | a tool's page, in your own browser, served by your own computer to nobody else. |
 | `local_server.py` | a small server for one computer, that is there at once. |
+| `other_apps.py` | a helper of ours put into the other assistants on this computer. |
 | `session_reader.py` | the reader: Claude Code's and Codex's own record of a session, as written. |
 | `tally.py` | the command: what your coding agent said it checked, held against what it ran. |
 | `tally_action.py` | what action.yml runs: the agent sessions of this job, held against what they ran. |
@@ -371,16 +402,19 @@ this folder.
 | `tally_live.py` | the moment a false claim is made, not a month later. |
 | `tally_page.py` | Tally's page: the same report, to click through. |
 | `tally_sample.py` | five made-up sessions, one for each answer Tally can give. |
+| `tools_apps.py` | Tally and Trial Plate put into the other assistants on this computer. |
 | `tools_connect.py` | Tally and Trial Plate, asked from inside an assistant's own app. |
 | `windows_shell.py` | a command typed for PowerShell or cmd, put the way work_claims.py reads one. |
 | `work_claims.py` | the judge: what a coding agent said it checked, against what its record shows it ran. |
 | `zstd_min.py` | reads a Zstandard file with nothing installed (Codex compresses its older logs). |
 | `test_agents.py` | the suite: fourteen coding agents' own records, read, and each answer held. |
 | `test_desk.py` | the suite: the page's server, and who it answers. |
+| `test_other_apps.py` | a helper of ours put into another assistant on this computer. |
 | `test_tally.py` | the suite: the judge, the reader and the command, each held to what it says. |
 | `test_tally_action.py` | Tally as a step in a GitHub job: what it says, what it writes, and when it fails the job. |
 | `test_tally_connect.py` | what an assistant is told when it asks Tally. |
 | `test_tally_everyday.py` | the suite: sessions as people have them, and the answer a careful reader would give. |
+| `test_tools_apps.py` | Tally, or Trial Plate, put into another assistant on this computer. |
 | `test_tools_connector.py` | the file that adds Tally, or Trial Plate, to Claude. |
 | `test_windows_shell.py` | the suite: commands as they are typed on Windows, and what Tally makes of them. |
 | `test_zstd_min.py` | the plain-Python zstd decoder, held to the real one. |
@@ -390,7 +424,7 @@ this folder.
 | `Start Tally.command`, `Start Tally.bat` | what a double-click runs, on a Mac and on Windows |
 | `.claude-plugin/`, `hooks/`, `skills/` | Tally as a plugin, as Claude Code, Codex, Copilot, Grok Build and Droid each take it |
 | `integrations/`, `package.json`, `qwen-extension.json` | the same for OpenCode, Kilo Code and Pi, whose plugins are JavaScript, and for Qwen Code |
-| `lab/` | what each program wrote when it was run, and how to run one |
+| `lab/` | what each program wrote when it was run, how to run one, and Tally added to each and asked from inside it |
 | `action.yml` | Tally in a GitHub job where an agent worked |
 | `pyproject.toml` | Tally as a package, for `uvx` and `pipx` |
 | `DEVIATIONS.md` | the entries of AiSSAY's deviation log that these files cite by number (D213): what was believed, what was true, what changed |

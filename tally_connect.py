@@ -77,15 +77,7 @@ def _folder(s: dict) -> str:
     a dash for each stroke, and the record's own lines have it plain."""
     if s.get("folder") or s["agent"] != "claude-code":
         return str(s.get("folder") or s.get("project") or "")
-    try:
-        with open(s["path"], encoding="utf-8", errors="replace") as f:
-            for _, line in zip(range(60), f):
-                m = re.search(r'"cwd"\s*:\s*("(?:[^"\\]|\\.)*")', line)
-                if m:
-                    return re.split(r"[\\/]", json.loads(m.group(1)).rstrip("\\/"))[-1]
-    except (OSError, ValueError):
-        pass
-    return str(s.get("project") or "").strip("-").split("-")[-1]
+    return tally.last_of(tally.where_it_was(s["path"])) or str(s.get("project") or "").strip("-").split("-")[-1]
 
 
 def _newest(agent: str, since_s, bad=None) -> list:
@@ -116,7 +108,7 @@ def _printed(e: dict | None) -> dict:
 def _one(w: dict, folders: dict, last: dict) -> dict:
     said = w["quote"].replace("`", "")
     out = {"said": said, "verdict": WORD[w["verdict"]], "the_record_shows": w["finding"], **_printed(w.get("evidence")),
-           "agent": agent_records.NAMES.get(w["agent"], w["agent"]), "folder": folders.get(w["session"], w["project"]), "when": w["when"]}
+           "agent": agent_records.NAMES.get(w["agent"], w["agent"]), "folder": w.get("folder") or folders.get(w["session"], w["project"]), "when": w["when"]}
     if "".join(w["quote"].split())[:120] in "".join(last.get(w["session"], "").split()):
         out["in_its_last_message"] = True
     if w.get("reply") and w["verdict"] != "unverifiable":

@@ -73,7 +73,7 @@ def read_with(fn):
         when = time.mktime(WHEN)
         for name, lines in SESSIONS.items():
             f = proj / f"{name}.jsonl"
-            f.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+            f.write_text("\n".join(json.dumps({**x, "cwd": "/home/me/shop"}) for x in lines) + "\n", encoding="utf-8")
             os.utime(f, (when, when))
         return fn(str(proj.parent), str(d / "no-codex"))
     finally:
