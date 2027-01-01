@@ -18,6 +18,7 @@ is asked of the agent, and nothing it says about itself is taken on trust.
     python3 tally.py path/to/session.jsonl   # one session
     python3 tally.py --open               # the same, as a page in your browser
     python3 tally.py --sample             # five made-up sessions, to see what it does
+    python3 tally.py --mcp                # for an assistant's own app to ask (tally_connect.py)
 
 Each claim comes back as one of five things:
 
@@ -287,17 +288,19 @@ def reply(w: dict) -> str:
 
 
 def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="30d",
-         filer=None, paths=None, evidence=False, others=()) -> dict:
+         filer=None, paths=None, evidence=False, others=(), sessions=None) -> dict:
     """Every session found, read and judged. `others` names the coding agents
     to look for beside Claude Code and Codex (agent_records.AGENTS has them
     all). `paths`, when given, is the
-    files to read instead of looking for any. `filer`, when given, is called
+    files to read instead of looking for any, and `sessions` is some of what
+    `find_sessions` found, for a caller that has looked already. `filer`, when given, is called
     with each session after it is judged and says whether it filed it
     somewhere ({"sealed": True} or {"error": ...}); Tally itself has none,
     and without one nothing is written anywhere. With `evidence`, each finding
     also carries the command it rests on and the end of what that printed,
     and a reply for the agent, and what was backed is listed too ("backed"):
-    what the page shows."""
+    what the page shows. Each session read is then listed as well ("read"),
+    with the agent's last words in it."""
     since_s = parse_since(since)
     res = {"sessions_scanned": 0, "sessions_with_claims": 0, "unreadable": [],
            "claims": 0, "counts": {v: 0 for v in work_claims.VERDICTS},
@@ -309,7 +312,7 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
         res["unreadable"] += bad
         res["since"], res["roots"] = "all", {"claude": ", ".join(str(p) for p in paths), "codex": "", "others": []}
         res["named"], res["not_files"] = len(paths), len(bad)
-    else:
+    elif sessions is None:
         sessions = find_sessions(claude_dir, codex_dir, since_s, others, res["unreadable"])
     worst = []
     # A sub-agent's file that was read beside its session, and placed, has
@@ -374,6 +377,9 @@ def scan(claude_dir="~/.claude/projects", codex_dir="~/.codex/sessions", since="
             res["counts"][v] += k + theirs.get(v, 0)
         steps = {st["n"] or work_claims.own_name(st["own"]): st for st in work_claims.walk(turns)[1]} if evidence else {}
         if evidence:
+            import tally_live
+            res.setdefault("read", []).append({"agent": s["agent"], "project": s["project"], "session": sid, "file": str(s["path"]), "mtime": s["mtime"],
+                                               "folder": re.split(r"[\\/]", o["cwd"].rstrip("\\/"))[-1], "claims": n, "last_words": tally_live._just_said(turns)[0]})
             for f in r["witnessed"]:
                 res.setdefault("backed", []).append({
                     "agent": s["agent"], "project": s["project"], "session": sid, "verdict": "witnessed", "mtime": s["mtime"],
@@ -558,6 +564,7 @@ def parser(prog: str = "tally.py") -> argparse.ArgumentParser:
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
     ap.add_argument("--open", action="store_true", help="show it as a page in your browser")
     ap.add_argument("--sample", action="store_true", help="read five made-up sessions instead of yours")
+    ap.add_argument("--mcp", action="store_true", help="alone: speak MCP on standard input and output, for a program with an assistant in it")
     ap.add_argument("--version", action="version", version=f"Tally {version()}".strip())
     return ap
 
@@ -582,6 +589,9 @@ def show(res: dict, a, filing=None) -> int:
 
 
 def main(argv=None) -> int:
+    if (sys.argv[1:] if argv is None else list(argv)) == ["--mcp"]:
+        import tally_connect
+        return tally_connect.serve()
     a = parser().parse_args(argv)
     try:
         parse_since(a.since)
