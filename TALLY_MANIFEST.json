@@ -1,6 +1,6 @@
 {
   "product": "tally",
-  "version": "20.15.0",
+  "version": "20.15.1",
   "entry": "tally.py",
   "modules": [
     "agent_records",
@@ -57,6 +57,7 @@
     "docs/icon-512.png",
     "docs/tally.gif",
     "docs/tally.png",
+    "docs/what-agents-write-down.md",
     "hooks/hooks.json",
     "integrations/ask.js",
     "integrations/opencode.js",

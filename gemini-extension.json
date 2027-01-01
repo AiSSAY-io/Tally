@@ -1,5 +1,5 @@
 {
   "name": "tally",
-  "version": "20.15.0",
+  "version": "20.15.1",
   "description": "Says so when the agent claims tests passed, a build worked or code was pushed, and this session's own record does not back it."
 }

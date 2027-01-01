@@ -1,4 +1,4 @@
-# Tally — 20.15.0
+# Tally — 20.15.1
 
 What your coding agent said it checked, held against what it ran.
 
@@ -32,9 +32,9 @@ double-click it and press *Install*.
 3. Press *Add to your assistant*, then *Add Tally* beside your app.
 4. Quit that app and open it again.
 
-The first time you start it, a Mac says it could not check the file. Close that, open
-*System Settings*, *Privacy & Security*, scroll to *Security*, and press
-*Open Anyway*. On Windows press *More info*, then *Run anyway*.
+The first time you start it, a Mac says it could not check the file. Close
+that, open *System Settings*, *Privacy & Security*, scroll to *Security*, and
+press *Open Anyway*. On Windows press *More info*, then *Run anyway*.
 
 ![Tally's page: ChatGPT and Codex with Tally added and what to ask there, and a button each for Claude, Claude Code and Gemini CLI](docs/add.png)
 
@@ -176,6 +176,8 @@ and in the apps with no button.
   for each, on Tally's own page, and then you ask there.
 - **In the Claude app.** One file to double-click, and then you ask in a
   chat. It can also watch an agent while it works.
+- **What fourteen coding agents write down when your tests fail**,
+  [side by side](docs/what-agents-write-down.md).
 
 December 2026, since version 20.11:
 
@@ -234,6 +236,9 @@ a stand-in model that plays seven short jobs, and what they wrote was read:
 again with the newest version of each. A record Tally cannot read is counted
 and named, and an entry of a kind it does not know stops it saying *never
 run*.
+
+[What they write down when your tests fail](docs/what-agents-write-down.md)
+is not the same from one to the next. That page has all fourteen side by side.
 
 Grok Build here is the one in the terminal. The desktop app of that name was
 Cursor until November 2026. It needs an account to run, so it has not been
