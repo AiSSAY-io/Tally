@@ -138,6 +138,29 @@ for agent, kept in KEPT.items():
         check(f"    one session, whole, with nothing in it that was not understood",
               (res["sessions_scanned"], res["unreadable"], res["unread_kinds"], res["subagents_unread"]), (1, [], {}, 0))
 
+# ---- the same records, asked about from a chat (20.14.0): one program by its name, and what it said a moment ago --------------------
+import tally_connect as TC                                    # noqa: E402
+import tools_connect as C                                     # noqa: E402
+_asked, _watched, _in = {}, {}, {}
+for agent in KEPT:
+    home_ = lay_out(agent, "contradicted", name=f"{agent}-asked")
+    live_in(home_)
+    r_ = C.call(TC.TOOLS, "tally_check", {"agent": R.NAMES[agent]})[0]
+    _asked[agent] = [w["verdict"] for w in r_["not_backed_or_not_sure"]] if r_.get("not_backed_or_not_sure") else r_
+    _in[agent] = (r_.get("not_backed_or_not_sure") or [{}])[0].get("folder")
+    for f_ in home_.rglob("*"):
+        if f_.is_file():
+            os.utime(f_, (time.time() - 60,) * 2)
+    if agent in R._DATABASES:                                 # these write the time inside
+        con = sqlite3.connect(str(home_ / KEPT[agent]["jobs"]["contradicted"]["db"]))
+        con.execute("update sessions set updated_at = ?" if agent == "crush" else "update session set time_updated = ?", (int(time.time() - 60) * (1 if agent == "crush" else 1000),))
+        con.commit(); con.close()
+    r_ = C.call(TC.TOOLS, "tally_watch", {"agent": R.NAMES[agent]})[0]
+    _watched[agent] = [w["verdict"] for w in r_["just_said"]] if "just_said" in r_ else r_
+check("ASKED FROM A CHAT about one program by its name, its newest job is found and its false claim named, for each of the fourteen", {a: v for a, v in _asked.items() if v != ["contradicted"]}, {})
+check("  and so is it by whoever is watching, a minute after it was said", {a: v for a, v in _watched.items() if v != ["contradicted"]}, {})
+check("  each says which folder it was in", [a for a, f_ in _in.items() if not f_], [])
+
 # =============================================================================
 # 2. THE SAME RECORD, HANDED OVER BY NAME, AND AS A TURN ENDS
 # =============================================================================

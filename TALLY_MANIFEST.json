@@ -1,6 +1,6 @@
 {
   "product": "tally",
-  "version": "20.13.0",
+  "version": "20.14.0",
   "entry": "tally.py",
   "modules": [
     "agent_records",
@@ -9,9 +9,11 @@
     "session_reader",
     "tally",
     "tally_action",
+    "tally_connect",
     "tally_live",
     "tally_page",
     "tally_sample",
+    "tools_connect",
     "windows_shell",
     "work_claims",
     "zstd_min"
@@ -21,13 +23,16 @@
     "test_desk.py",
     "test_tally.py",
     "test_tally_action.py",
+    "test_tally_connect.py",
     "test_tally_everyday.py",
+    "test_tools_connector.py",
     "test_windows_shell.py",
     "test_zstd_min.py"
   ],
   "docs": [
     "VERSION",
     "LICENSE",
+    "tools_connector.cjs",
     "DEVIATIONS.md",
     "README.md"
   ],
@@ -43,6 +48,8 @@
     "Start Tally.bat",
     "Start Tally.command",
     "action.yml",
+    "connect.json",
+    "docs/icon-512.png",
     "docs/tally.gif",
     "docs/tally.png",
     "hooks/hooks.json",
@@ -70,7 +77,8 @@
     "package.json",
     "pyproject.toml",
     "qwen-extension.json",
-    "skills/tally/SKILL.md"
+    "skills/tally/SKILL.md",
+    "Add Tally to Claude.mcpb"
   ],
   "deviations_cited": [
     "D158",
@@ -102,6 +110,7 @@
   ],
   "full_only": {
     "test_tools_release.py": "it is the suite of the builder that makes this folder: it builds the folder and runs the command from inside it, so it cannot be one of the files in it",
+    "test_trial_connect.py": "it is about what an assistant can ask of Trial Plate, the other tool, which speaks to an assistant's app through the same file; Tally's own is test_tally_connect.py, which is here",
     "test_welfare_desk.py": "it checks the welfare layer's own page, which is served by the same small local server as Tally's; that page and the layer under it are not part of Tally",
     "test_work_claims.py": "it also files each session into AiSSAY's own store and reads it back, so it needs the store, which is not part of Tally; the reader's harder cases (Codex's desktop layout, compressed logs, kept sub-agent records) are checked there, beside that filing"
   },

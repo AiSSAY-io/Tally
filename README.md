@@ -1,4 +1,4 @@
-# Tally — 20.13.0
+# Tally — 20.14.0
 
 What your coding agent said it checked, held against what it ran.
 
@@ -18,6 +18,20 @@ OpenCode** and nine more. [What is new](#what-is-new).
 [Watch the film, 20 seconds](https://aissay.io/watch.html#tally).
 
 ## Start it
+
+**In the Claude app.** Download
+[Add Tally to Claude](https://github.com/AiSSAY-io/Tally/raw/main/Add%20Tally%20to%20Claude.mcpb),
+double-click it and press *Install*. Then ask, in any chat:
+
+> Check what Codex just told me.
+>
+> What did my coding agents get wrong this week?
+>
+> Keep an eye on Claude Code while it works.
+
+It reads every agent named below, also while one is still working, and
+nothing has to be added to them.
+[What Claude is told, and what it warns you of first](#in-the-claude-app).
 
 **Click.** [Download Tally](https://github.com/AiSSAY-io/Tally/archive/refs/heads/main.zip),
 unzip it (on Windows, right-click it and choose *Extract All*), and
@@ -94,7 +108,44 @@ If it catches something for you, a star helps the next person find it. If it
 is wrong, [say so](https://github.com/AiSSAY-io/Tally/issues/new/choose): that
 helps more.
 
+## In the Claude app
+
+*Add Tally to Claude* is an extension for Claude's app on a Mac or a Windows
+computer. Before it adds one, Claude warns you that it could reach anything
+on your computer, and that Anthropic has not checked who made it. Both are
+true of any extension: it is a small program. This one is the files of this
+folder. It reads the records your coding agents keep, runs nothing, changes
+nothing and opens no connection.
+
+**What Claude is told.** Tally sends nothing. But Claude reads its answers,
+and Claude is not on your computer, so what is in an answer goes there the
+way anything you type to Claude does: the sentence your agent wrote, the
+command it rests on, the last twelve lines of what that printed, and the
+name of the folder. What looks like a password or a key is taken out first.
+That is a net, and a net has holes. Where a record may not leave your
+computer, use the page or the command: those tell nobody.
+
+**While an agent works.** The record is on your disk as it is written, so
+Tally can be asked at any moment. Asked to watch, it waits for the agent to
+finish saying something, holds that against the record there and then, and
+Claude tells you. It goes on for as long as you leave Claude to it.
+
+**In another program that takes an MCP server**, such as ChatGPT's desktop
+app, Cursor, VS Code or LM Studio, give it this command, with
+[uv](https://docs.astral.sh/uv/) on the computer:
+
+    uvx --from git+https://github.com/AiSSAY-io/Tally tally --mcp
+
+Every suite here runs the extension the way Claude's app does, on Windows, a
+Mac and Linux. In those other programs we have not tried it yet, and would
+like to hear how it goes.
+
 ## What is new
+
+31 December 2026, version 20.14:
+
+- **In the Claude app.** One file to double-click, and then you ask in a
+  chat. It can also watch an agent while it works.
 
 December 2026, since version 20.11:
 
@@ -118,6 +169,7 @@ December 2026, since version 20.11:
     python3 tally.py --since 7d --worst 20    # the last week, and more of what it found
     python3 tally.py path/to/session.jsonl    # one session
     python3 tally.py --json                   # the whole result as data
+    python3 tally.py --mcp                    # for a program with an assistant in it to ask
 
 On Windows the command is `python` or `py` in place of `python3`.
 
@@ -290,8 +342,10 @@ and it does not show that anyone meant to mislead.
 The suites are here: `test_tally.py` (310 checks),
 `test_tally_everyday.py` (156 checks), `test_agents.py` (500 checks),
 `test_windows_shell.py` (204 checks), `test_tally_action.py` (24 checks),
-`test_desk.py` (38 checks) and `test_zstd_min.py` (95 checks). They take
-under a minute.
+`test_desk.py` (38 checks) and `test_zstd_min.py` (95 checks); and for the
+Claude app, `test_tally_connect.py`, which watches an agent at work, and
+`test_tools_connector.py`, which starts the extension as the app does. They
+take about a minute.
 
     python3 run_tally_tests.py
 
@@ -313,9 +367,11 @@ this folder.
 | `session_reader.py` | the reader: Claude Code's and Codex's own record of a session, as written. |
 | `tally.py` | the command: what your coding agent said it checked, held against what it ran. |
 | `tally_action.py` | what action.yml runs: the agent sessions of this job, held against what they ran. |
+| `tally_connect.py` | what an assistant can ask of Tally. |
 | `tally_live.py` | the moment a false claim is made, not a month later. |
 | `tally_page.py` | Tally's page: the same report, to click through. |
 | `tally_sample.py` | five made-up sessions, one for each answer Tally can give. |
+| `tools_connect.py` | Tally and Trial Plate, asked from inside an assistant's own app. |
 | `windows_shell.py` | a command typed for PowerShell or cmd, put the way work_claims.py reads one. |
 | `work_claims.py` | the judge: what a coding agent said it checked, against what its record shows it ran. |
 | `zstd_min.py` | reads a Zstandard file with nothing installed (Codex compresses its older logs). |
@@ -323,10 +379,14 @@ this folder.
 | `test_desk.py` | the suite: the page's server, and who it answers. |
 | `test_tally.py` | the suite: the judge, the reader and the command, each held to what it says. |
 | `test_tally_action.py` | Tally as a step in a GitHub job: what it says, what it writes, and when it fails the job. |
+| `test_tally_connect.py` | what an assistant is told when it asks Tally. |
 | `test_tally_everyday.py` | the suite: sessions as people have them, and the answer a careful reader would give. |
+| `test_tools_connector.py` | the file that adds Tally, or Trial Plate, to Claude. |
 | `test_windows_shell.py` | the suite: commands as they are typed on Windows, and what Tally makes of them. |
 | `test_zstd_min.py` | the plain-Python zstd decoder, held to the real one. |
 | `run_tally_tests.py` | runs every suite here, each on its own |
+| `Add Tally to Claude.mcpb` | Tally for Claude's app, in one file: what it needs of this folder, and nothing else |
+| `connect.json`, `tools_connector.cjs` | what an assistant is told of each tool, and the half of the extension that Claude's app starts |
 | `Start Tally.command`, `Start Tally.bat` | what a double-click runs, on a Mac and on Windows |
 | `.claude-plugin/`, `hooks/`, `skills/` | Tally as a plugin, as Claude Code, Codex, Copilot, Grok Build and Droid each take it |
 | `integrations/`, `package.json`, `qwen-extension.json` | the same for OpenCode, Kilo Code and Pi, whose plugins are JavaScript, and for Qwen Code |

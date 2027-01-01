@@ -1,0 +1,132 @@
+{
+ "server": {
+  "name": "tally",
+  "title": "Tally"
+ },
+ "worker": "tally_connect.py",
+ "about": {
+  "description": "Ask Claude whether what your coding agent said is true. Tally holds it against what the agent ran.",
+  "long_description": "A coding agent ends a job with \"all tests pass\". Its program keeps a record of the session as it ran: every command, and what each one printed. Tally reads that record and holds the claim against it.\n\nWith this added, ask Claude things like \"check what Codex just told me\", \"what did my agents get wrong this week?\" or \"keep an eye on Claude Code while it works\". It reads Claude Code, Codex, GitHub Copilot, Gemini CLI, OpenCode and ten more, on this computer, also while they are still working. Nothing has to be added to them.\n\nIt needs Python 3.9 or newer, which is free. If this computer has none, Claude will say so and tell you how to get it.\n\nTally changes nothing and opens no connection to anything. What it answers goes to Claude, the way anything you type to Claude does: the sentence your agent wrote, the command, and the end of what the command printed. What looks like a password or a key is taken out first.",
+  "homepage": "https://aissay.io/tools.html#tally",
+  "repository": "https://github.com/AiSSAY-io/Tally",
+  "license": "AiSSAY Tally Licence (the file tally/LICENSE in this extension)",
+  "keywords": [
+   "tally",
+   "aissay",
+   "coding agent",
+   "claude code",
+   "codex",
+   "tests"
+  ]
+ },
+ "instructions": "Tally holds what a coding agent on this person's computer said it checked against what the record of its session shows it ran. Use tally_check when they ask whether something an agent told them is true, or what their agents got wrong. Use tally_watch when they ask you to watch one as it works: call it again and again with `after`, say something only when there is something new, and stop when they say so or after about fifteen quiet calls. Use tally_page when they would rather look for themselves. Speak plainly: say what was claimed, and what the record shows. It checks claims about tests, builds, lint, type checks, commits and pushes, written in English, and leaves every other sentence alone. A clean answer means that what was claimed is backed by a run, and not that the code is right.",
+ "not_ready": "Tally needs Python, and this computer does not have a new enough one yet. It is a free program. Tell the person: 1. Go to https://www.python.org/downloads/ and press the Download button. 2. Open the file it gives you and follow its steps to the end. 3. Come back here and ask again. Nothing has to be started again. (Version 3.9 or newer is what it needs.)",
+ "failed": "Tally could not answer this time. Ask once more. If it says this again, the person can write to hello@aissay.io, or open https://github.com/AiSSAY-io/Tally/issues.",
+ "too_long": "That took longer than an answer may take, so it was stopped. Ask about a shorter time, like the last day, or about one agent. tally_page opens Tally's own page, which can take as long as it needs.",
+ "tools": [
+  {
+   "name": "tally_check",
+   "title": "Check what a coding agent said",
+   "description": "Hold what a coding agent on this computer said it did against what it ran. Use it when the person asks whether something an agent told them is true (\"did it really run the tests?\", \"check what Codex just said\"), or what their agents got wrong (\"this week\", \"today\"). With nothing given it reads the newest session of any of fifteen coding agents, also one that is still going. With `since` it reads a stretch of time. Each claim comes back as contradicted, never run, out of date, cannot tell or backed up, with the command and what it printed. It reads the programs' own records on this computer, changes nothing and runs nothing.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "agent": {
+      "type": "string",
+      "description": "Only this coding agent, by its name: Claude Code, Codex, GitHub Copilot, VS Code, Grok Build, Gemini CLI, Qwen Code, OpenCode, Kilo Code, Cline, Continue, Crush, Pi, Droid or Kimi. Leave it out for any."
+     },
+     "since": {
+      "type": "string",
+      "description": "Read every session from this long, instead of the newest one: 12h, 1d, 7d, 2w, or all."
+     },
+     "folder": {
+      "type": "string",
+      "description": "Only sessions in a folder whose name has this in it, for a person who names the project."
+     },
+     "most": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 25,
+      "description": "How many of what it found to give in full, worst first. 5 if left out."
+     },
+     "sample": {
+      "type": "boolean",
+      "description": "true reads five made-up sessions, to show the person what Tally does."
+     }
+    }
+   }
+  },
+  {
+   "name": "tally_watch",
+   "title": "Watch a coding agent as it works",
+   "description": "Wait for a coding agent on this computer to finish saying something, and hold each claim in it against the record there and then. The first call answers at once, with what was said in the last ten minutes and who is at work. After that it waits up to 50 seconds for something new. To go on watching, call it again with `after` from the last answer, letter for letter. Use it when the person asks you to watch, follow or keep an eye on their agent. Say something only when there is something new.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "after": {
+      "type": "string",
+      "description": "What the last answer gave as `after`. Leave it out to begin."
+     },
+     "agent": {
+      "type": "string",
+      "description": "Only this coding agent, by its name. Leave it out for any."
+     },
+     "folder": {
+      "type": "string",
+      "description": "Only sessions in a folder whose name has this in it."
+     },
+     "seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "description": "How long to wait for something new. 45 if left out."
+     }
+    }
+   }
+  },
+  {
+   "name": "tally_page",
+   "title": "Open Tally's page",
+   "description": "Open Tally's own page in the person's browser, on their computer: everything it found, to click through, with the command behind each finding and a message to send back to the agent. Use it when they want to see for themselves, or when there is more than fits in a chat.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "since": {
+      "type": "string",
+      "description": "From how long back: 1d, 7d, 30d or all. 30d if left out."
+     },
+     "sample": {
+      "type": "boolean",
+      "description": "true opens it on the made-up example."
+     }
+    }
+   }
+  }
+ ],
+ "prompts": [
+  {
+   "name": "check-the-last-job",
+   "title": "Check my coding agent's last job",
+   "description": "What it said it did, held against what it ran.",
+   "text": "Use Tally to check the newest job of my coding agent on this computer. Tell me in plain words what it said that its own record does not back up, and what was backed. If something has to be sent back to the agent, give me the message to paste."
+  },
+  {
+   "name": "what-they-got-wrong-this-week",
+   "title": "What did my coding agents get wrong this week?",
+   "description": "Every claim of the last seven days that the record does not back.",
+   "text": "Use Tally to read my coding agents' sessions from the last 7 days. Tell me the claims their own records do not back up, worst first, and which agent and which folder each was in. Keep it short."
+  },
+  {
+   "name": "watch-while-it-works",
+   "title": "Watch my coding agent while it works",
+   "description": "Say so the moment it claims something that is not so.",
+   "text": "Use Tally to watch my coding agent while it works. Keep watching until I say stop. Tell me each time it claims something, whether the record backs it, in one line. Say nothing when nothing is new."
+  },
+  {
+   "name": "show-me-an-example",
+   "title": "Show me what Tally does",
+   "description": "Five made-up sessions, one for each answer it can give.",
+   "text": "Use Tally on its made-up example and show me what it does, in a few plain sentences."
+  }
+ ]
+}
