@@ -1,7 +1,7 @@
 {
   "name": "tally",
   "displayName": "Tally",
-  "version": "20.16.0",
+  "version": "20.17.0",
   "description": "Says so when your agent claims tests passed, a build worked or code was pushed, and this session's own record does not back it.",
   "author": {
     "name": "AiSSAY",

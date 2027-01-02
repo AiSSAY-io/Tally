@@ -1,4 +1,4 @@
-# Tally — 20.16.0
+# Tally — 20.17.0
 
 What your coding agent said it checked, held against what it ran.
 
@@ -173,7 +173,13 @@ and in the apps with no button.
 
 ## What is new
 
-1 January 2027, version 20.16:
+1 January 2027, version 20.17:
+
+- **Is there a newer one?** is at the foot of Tally's page. It opens
+  [a page that says so](https://aissay.io/new.html), and how to change to it.
+  Tally itself asks nobody.
+
+The same day, version 20.16:
 
 - **[In your browser](https://aissay.io/try-tally.html), with nothing to
   install.** Give the page a session, or a whole folder of them. It runs
@@ -387,7 +393,7 @@ and it does not show that anyone meant to mislead.
 The suites are here: `test_tally.py` (310 checks),
 `test_tally_everyday.py` (156 checks), `test_agents.py` (500 checks),
 `test_windows_shell.py` (204 checks), `test_tally_action.py` (24 checks),
-`test_desk.py` (38 checks) and `test_zstd_min.py` (95 checks); and for the
+`test_desk.py` (41 checks) and `test_zstd_min.py` (95 checks); and for the
 Claude app, `test_tally_connect.py`, which watches an agent at work, and
 `test_tools_connector.py`, which starts the extension as the app does. They
 take about a minute.
