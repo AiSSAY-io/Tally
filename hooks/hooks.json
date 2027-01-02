@@ -1,13 +1,14 @@
 {
-  "description": "Holds what the agent has just said against what this session ran",
   "hooks": {
-    "Stop": [
+    "AfterAgent": [
       {
         "hooks": [
           {
+            "name": "tally",
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/tally_live.py\" || python \"${CLAUDE_PLUGIN_ROOT}/tally_live.py\" || exit 0",
-            "timeout": 30
+            "command": "python3 \"${extensionPath}${/}tally_live.py\" || python \"${extensionPath}${/}tally_live.py\" || exit 0",
+            "timeout": 30000,
+            "description": "Holds what the agent has just said against what this session ran"
           }
         ]
       }
